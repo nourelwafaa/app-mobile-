@@ -3,7 +3,7 @@
 Documentation du composant IA de l'application Lupus+ (projet de Master 2).
 Ce document décrit uniquement LupIA ; il est mis à jour à chaque étape du projet.
 
-**État : jour 2 sur 10** — chat de base fonctionnel de bout en bout (Flutter → Node → Python → Gemini).
+**État : jour 3 sur 10** — chat de bout en bout fonctionnel ; base de connaissances indexée (RAG à brancher le jour 4). — chat de base fonctionnel de bout en bout (Flutter → Node → Python → Gemini).
 
 ## 1. Objectif
 
@@ -108,7 +108,7 @@ Si le service Python n'est pas lancé, le reste de l'application fonctionne norm
 |---|---|---|
 | 1 | Analyse, architecture, MVP | Fait |
 | 2 | Service FastAPI + Gemini, chat connecté à Flutter | Fait |
-| 3 | Base de connaissances (extraction, découpage, embeddings, ChromaDB) | À faire |
+| 3 | Base de connaissances (extraction, découpage, embeddings, ChromaDB) | Fait |
 | 4 | RAG avec références aux sources | À faire |
 | 5 | Lecture des données patient via les API Node | À faire |
 | 6 | Boucle d'appel d'outils, détection d'urgence | À faire |
@@ -116,3 +116,28 @@ Si le service Python n'est pas lancé, le reste de l'application fonctionne norm
 | 8 | Finitions Flutter (boutons, sources, erreurs) | À faire |
 | 9 | Tests et sécurité | À faire |
 | 10 | Démonstration et présentation | À faire |
+
+## 9. Base de connaissances (jour 3)
+
+Documents en français (PDF ou texte), placés dans `ai/knowledge/` (non versionnés : droits d'auteur). Les références sont dans `ai/sources.json`.
+
+| Document | Éditeur |
+|---|---|
+| Lupus, 100 questions (2024) | Filière FAI2R |
+| Synthèse du PNDS pour le médecin traitant (janvier 2024) | HAS / centre de référence du lupus |
+| Notice patient du Plaquenil (consultée le 01/12/2026) | Base de données publique des médicaments |
+| Hydroxychloroquine et grossesse (publié le 05/04/2023) | ANSM |
+
+Chaîne de traitement (scripts dans `ai/`) :
+
+1. `chunk_docs.py` : extraction du texte (PyMuPDF), nettoyage, découpage en passages d'environ 1000 caractères avec chevauchement de 150 ; chaque passage garde sa source et sa page → `chunks.jsonl` (non versionné).
+2. `build_index.py` : embeddings `gemini-embedding-001` en 768 dimensions, envoyés par lots avec pauses (quota gratuit), stockés dans ChromaDB (`chroma_db/`, similarité cosinus, vecteurs fournis par nous).
+3. `search_test.py` : test de recherche sur 10 questions.
+
+Choix et mesures :
+
+- `gemini-embedding-2` écarté : un envoi groupé de 4 textes n'a renvoyé qu'un seul vecteur ; `gemini-embedding-001` renvoie un vecteur par texte.
+- 628 passages indexés.
+- Distance cosinus du meilleur passage : 0,18 à 0,31 pour des questions sur le lupus, 0,44 pour une question hors sujet. Seuil de pertinence retenu : 0,35.
+- Quota gratuit observé : 100 requêtes par minute pour les embeddings (chaque texte d'un lot compte), d'où des pauses entre les lots.
+- Précaution : la notice du médicament contient des posologies ; LupIA ne doit jamais indiquer de dose.

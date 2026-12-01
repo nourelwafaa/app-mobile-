@@ -1,0 +1,18 @@
+{
+  "fai2r_lupus_100_questions_2024.pdf": {
+    "titre": "FAI2R : Lupus, 100 questions (2024)",
+    "url": "https://www.fai2r.org/wp-content/uploads/2024/02/LUPUS_100Q_FAI2R-2024.pdf"
+  },
+  "has_synthese_medecin_traitant_lupus_2024.pdf": {
+    "titre": "HAS / centre de référence du lupus : synthèse du PNDS pour le médecin traitant (janvier 2024)",
+    "url": "https://has-sante.fr/upload/docs/application/pdf/2024-02/synthese_mg__lupus_systemique_de_l_adulte_et_de_l_enfant.pdf"
+  },
+  "plaquenil_notice_patient.txt": {
+    "titre": "Notice patient du Plaquenil (Base de données publique des médicaments, consultée le 01/12/2026)",
+    "url": "https://base-donnees-publique.medicaments.gouv.fr/medicament/67767535/extrait"
+  },
+  "ansm_hydroxychloroquine_grossesse.txt": {
+    "titre": "ANSM : hydroxychloroquine (Plaquenil) et grossesse (publié le 05/04/2023)",
+    "url": "https://ansm.sante.fr/actualites/les-enfants-exposes-a-lhydroxychloroquine-pendant-la-grossesse-de-leur-mere-courent-un-risque-plus-eleve-de-malformation-grave-a-la-naissance"
+  }
+}
