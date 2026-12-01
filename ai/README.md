@@ -1,0 +1,118 @@
+# LupIA — assistante IA de Lupus+
+
+Documentation du composant IA de l'application Lupus+ (projet de Master 2).
+Ce document décrit uniquement LupIA ; il est mis à jour à chaque étape du projet.
+
+**État : jour 2 sur 10** — chat de base fonctionnel de bout en bout (Flutter → Node → Python → Gemini).
+
+## 1. Objectif
+
+LupIA est une assistante pour les patients atteints de lupus. Elle répond aux questions, accompagne le patient et (prévu) consulte son suivi et enregistre des informations **après confirmation**.
+Elle **ne pose pas de diagnostic, ne prescrit pas et ne remplace pas un médecin.**
+
+## 2. Architecture
+
+```
+Flutter ──► Node.js (port 3001) ──► FastAPI (port 8000, local) ──► API Gemini
+  JWT        authentification            service IA
+             historique (PostgreSQL)
+```
+
+- L'application Flutter ne communique **qu'avec le backend Node** ; elle ne connaît pas le service Python.
+- Node vérifie le token du patient, garde l'historique dans la table `lupia_messages` et appelle le service Python.
+- Le service Python (`ai/`) est sans état : il reçoit le message et les derniers échanges, appelle Gemini et renvoie le texte.
+- Prévu : le service Python lira les données du patient **uniquement via les API Node existantes**, avec le token du patient. Il n'accède jamais directement à la base.
+
+## 3. Technologies
+
+| Rôle | Choix |
+|---|---|
+| Service IA | Python 3.12, FastAPI, Uvicorn |
+| Modèle de langage | API Gemini (palier gratuit), modèle `gemini-3.1-flash-lite`, SDK `google-genai` |
+| Prévu | Embeddings Gemini, ChromaDB (RAG), PyMuPDF (extraction PDF), HTTPX (appels vers Node) |
+| Intégration | Backend Node.js/Express existant, appel via `fetch` natif (Node 22) |
+| Application | Flutter (écran `lupia_screen.dart`, service `lupia_service.dart`) |
+
+## 4. Routes
+
+### Backend Node (appelées par Flutter) — token obligatoire, rôle patient
+
+**`POST /api/patients/me/lupia/chat`**
+
+```json
+{ "message": "Bonjour, je me sens fatiguée ces derniers jours." }
+```
+
+- `message` : obligatoire, 2000 caractères maximum.
+- Node envoie à l'IA les 10 derniers messages de la conversation, puis enregistre l'échange **seulement si l'IA a répondu**.
+- Réponse **200** : `{ "message": "Réponse de LupIA", "reponse": "..." }`
+- Erreurs : **400** (message vide ou trop long), **503** (service IA arrêté ou en erreur), **500**.
+
+**`GET /api/patients/me/lupia/historique`**
+
+- Les 50 derniers messages, du plus ancien au plus récent.
+- Réponse **200** : `{ "message": "Historique LupIA", "messages": [ { "id", "de_moi", "texte", "date" } ] }`
+
+### Service Python (appelé uniquement par Node)
+
+| Route | Rôle |
+|---|---|
+| `GET /health` | Vérifie que le service tourne et indique le modèle utilisé |
+| `POST /chat` | Reçoit `{ message, history }`, renvoie `{ reponse }` ; erreur **502** si Gemini échoue |
+
+Documentation interactive : `http://127.0.0.1:8000/docs`
+
+## 5. Déroulement d'un échange
+
+1. Le patient écrit dans l'écran LupIA ; Flutter appelle `POST /chat` du backend Node (délai maximum 60 s).
+2. Node vérifie le token, charge les 10 derniers messages de `lupia_messages` et appelle le service Python (délai maximum 50 s).
+3. Python appelle Gemini avec les consignes de LupIA (délai maximum 45 s).
+4. Si tout réussit, Node enregistre la question et la réponse, puis renvoie la réponse à Flutter.
+5. Si le service IA est arrêté ou en erreur, Node répond 503 avec un message clair et **rien n'est enregistré**.
+
+## 6. Sécurité et limites
+
+- Consignes de LupIA : réponses en français avec vouvoiement, aucun diagnostic, aucun conseil de traitement, ne dit jamais qu'un symptôme est « normal », renvoie vers le médecin, invite à contacter les secours en cas d'urgence.
+- Les données de l'application sont des **données fictives uniquement** : le palier gratuit de Gemini peut utiliser les contenus pour améliorer les produits de Google.
+- La clé Gemini reste dans `ai/.env` (jamais publiée sur GitHub).
+- Pour l'instant, LupIA ne lit pas les données du patient et n'enregistre rien : elle peut répondre de façon trompeuse si on le lui demande. Cela sera traité avec les outils (jours 5 à 7).
+- Détection automatique des urgences : prévue (jour 6).
+
+## 6 bis. Lancer LupIA en local
+
+Prérequis : Python 3.12 (environnement conda `lupia`), Node.js, PostgreSQL, une clé Gemini gratuite (Google AI Studio).
+
+1. Dans `ai/.env` : `GEMINI_API_KEY=votre_clé` et `GEMINI_MODEL=gemini-3.1-flash-lite`
+2. Dans `ai/` : `pip install -r requirements.txt` puis `uvicorn main:app --reload --port 8000`
+3. Dans `backend/` : `npm run dev` (variable facultative `AI_SERVICE_URL` dans `backend/.env`, par défaut `http://127.0.0.1:8000`)
+4. Dans `frontend/` : mettre `kDemoMode = false` (fichier `auth_provider.dart`), puis `flutter run`
+5. Se connecter avec un compte **patient** et ouvrir LupIA.
+
+Si le service Python n'est pas lancé, le reste de l'application fonctionne normalement ; seul LupIA répond « momentanément indisponible ».
+
+## 7. Décisions techniques
+
+| Décision | Raison |
+|---|---|
+| Routes sous `/api/patients/me/lupia/` | Même convention que les autres API patient ; le rôle patient est vérifié par le middleware existant |
+| Modèle `gemini-3.1-flash-lite` | 1,1 s pour une réponse courte contre 54 s pour `gemini-3.5-flash` lors du test |
+| Service Python sans état | L'historique reste dans PostgreSQL, côté Node |
+| Rien n'est enregistré si l'IA échoue | Évite les messages orphelins après une nouvelle tentative |
+| Actions d'écriture avec boutons Confirmer / Annuler | La confirmation ne dépend pas de l'interprétation du texte par le modèle |
+| Français uniquement dans un premier temps | Cohérent avec l'application |
+| Pas de framework d'agent | La boucle d'appel d'outils sera écrite directement avec le SDK |
+
+## 8. Avancement
+
+| Jour | Objectif | État |
+|---|---|---|
+| 1 | Analyse, architecture, MVP | Fait |
+| 2 | Service FastAPI + Gemini, chat connecté à Flutter | Fait |
+| 3 | Base de connaissances (extraction, découpage, embeddings, ChromaDB) | À faire |
+| 4 | RAG avec références aux sources | À faire |
+| 5 | Lecture des données patient via les API Node | À faire |
+| 6 | Boucle d'appel d'outils, détection d'urgence | À faire |
+| 7 | Enregistrement de symptômes et prises après confirmation, résumé de consultation | À faire |
+| 8 | Finitions Flutter (boutons, sources, erreurs) | À faire |
+| 9 | Tests et sécurité | À faire |
+| 10 | Démonstration et présentation | À faire |
