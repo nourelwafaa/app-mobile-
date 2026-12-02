@@ -39,7 +39,11 @@ exports.envoyerMessage = async (req, res) => {
         try {
             const r = await fetch(`${AI_URL}/chat`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-Internal-Key": process.env.AI_INTERNAL_KEY || "",
+                    "X-Patient-Token": (req.headers.authorization || "").replace("Bearer ", "")
+                },
                 body: JSON.stringify({ message: texte, history }),
                 signal: AbortSignal.timeout(50000)
             });

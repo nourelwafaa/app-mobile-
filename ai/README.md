@@ -3,7 +3,7 @@
 Documentation du composant IA de l'application Lupus+ (projet de Master 2).
 Ce document décrit uniquement LupIA ; il est mis à jour à chaque étape du projet.
 
-**État : jour 4 sur 10** — chat avec réponses appuyées sur la base de connaissances et sources citées ; lecture des données patient à venir (jour 5).
+**État : jour 5 sur 10** — chat appuyé sur les sources, lien Node ↔ Python sécurisé, lecture des données du patient prête (appels d'outils par le modèle au jour 6).
 
 ## 1. Objectif
 
@@ -110,7 +110,7 @@ Si le service Python n'est pas lancé, le reste de l'application fonctionne norm
 | 2 | Service FastAPI + Gemini, chat connecté à Flutter | Fait |
 | 3 | Base de connaissances (extraction, découpage, embeddings, ChromaDB) | Fait |
 | 4 | RAG avec références aux sources | Fait |
-| 5 | Lecture des données patient via les API Node | À faire |
+| 5 | Lecture des données patient via les API Node | Fait |
 | 6 | Boucle d'appel d'outils, détection d'urgence | À faire |
 | 7 | Enregistrement de symptômes et prises après confirmation, résumé de consultation | À faire |
 | 8 | Finitions Flutter (boutons, sources, erreurs) | À faire |
@@ -167,3 +167,18 @@ Limites connues :
 - La notice du médicament contient des posologies : elles peuvent être récupérées par la recherche, l'interdiction de donner une dose repose sur la consigne, à tester.
 - Le numéro de page est celui du PDF (visionneuse), pas toujours celui imprimé dans le document.
 - La base ne contient que 4 documents.
+
+## 11. Sécurité du lien Node ↔ Python et lecture des données (jour 5)
+
+- Le service Python n'accepte que les appels du backend Node : en-tête `X-Internal-Key` (secret partagé, comparé en temps constant), sinon **401**.
+- Node transmet aussi le jeton du patient (`X-Patient-Token`). Le service Python s'en sert pour appeler les API existantes du backend (`ai/node_api.py`, HTTPX) : les droits d'accès restent appliqués par le backend, et Python n'accède jamais à la base.
+- Limite de 20 messages LupIA par patient et par 10 minutes (`backend/middleware/lupiaLimiter.js`) pour protéger le quota gratuit de Gemini.
+- Variables d'environnement : `ai/.env` (`GEMINI_API_KEY`, `GEMINI_MODEL`, `INTERNAL_API_KEY`, facultatif `NODE_API_URL`) et `backend/.env` (`AI_INTERNAL_KEY`, même valeur que `INTERNAL_API_KEY`, facultatif `AI_SERVICE_URL`). Générer un secret : `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`. Les fichiers `.env` ne sont jamais versionnés (modèle : `ai/.env.example`).
+
+Fonctions de lecture de `ai/node_api.py` : profil (prénom, âge, sexe uniquement), suivi du jour, statistiques (7, 30 ou 90 jours), traitements, prises du jour, rendez-vous, analyses. Test : `python test_node_api.py` (connexion avec un compte de test, mot de passe saisi sans affichage).
+
+Limites de l'API existante qui s'imposent à LupIA :
+
+- Le suivi ne s'enregistre que pour le jour même et remplace le suivi du jour : toute modification devra relire le suivi du jour, le fusionner, puis le renvoyer en entier.
+- Les statistiques donnent le symptôme le plus fréquent, pas la liste des symptômes jour par jour.
+- Rendez-vous et analyses sont créés par le médecin, en lecture seule pour le patient ; pas d'historique des prises passées.

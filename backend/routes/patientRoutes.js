@@ -9,6 +9,7 @@ const dossierController = require("../controllers/dossierController");
 const messagesController = require("../controllers/messagesController");
 const demandesController = require("../controllers/demandesController");
 const lupiaController = require("../controllers/lupiaController");
+const { limiteLupia } = require("../middleware/lupiaLimiter");
 
 // Toutes ces routes : connecté + rôle patient
 router.use(verifierToken, autoriserRoles("patient"));
@@ -46,7 +47,7 @@ router.get("/me/demandes", demandesController.mesDemandes);
 router.put("/me/demandes/:id", demandesController.repondreDemande);
 
 // LupIA : assistante IA (service Python dans ai/)
-router.post("/me/lupia/chat", lupiaController.envoyerMessage);
+router.post("/me/lupia/chat", limiteLupia, lupiaController.envoyerMessage);
 router.get("/me/lupia/historique", lupiaController.historique);
 
 module.exports = router;

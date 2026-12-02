@@ -2,10 +2,11 @@ import os
 import re
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
+import secrets
 
 load_dotenv()
 
@@ -13,6 +14,10 @@ API_KEY = os.getenv("GEMINI_API_KEY")
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
 if not API_KEY:
     raise RuntimeError("GEMINI_API_KEY introuvable : vérifiez ai/.env")
+
+INTERNAL_KEY = os.getenv("INTERNAL_API_KEY")
+if not INTERNAL_KEY:
+    raise RuntimeError("INTERNAL_API_KEY introuvable : vérifiez ai/.env")
 
 client = genai.Client(api_key=API_KEY, http_options=types.HttpOptions(timeout=45_000))
 
@@ -49,7 +54,15 @@ Style
 - Si un passage mentionne une exception, une contre-indication ou une condition importante, tu la mentionnes toujours."""
 
 app = FastAPI(title="LupIA - service IA")
-
+def verifier_acces(
+    x_internal_key: str = Header(default=""),
+    x_patient_token: str = Header(default=""),
+):
+    """Seul le backend Node (qui connaît le secret) peut appeler ce service.
+    Retourne le jeton du patient, à ne JAMAIS afficher dans les journaux."""
+    if not secrets.compare_digest(x_internal_key.encode(), INTERNAL_KEY.encode()):
+        raise HTTPException(status_code=401, detail="Accès refusé")
+    return x_patient_token
 
 class Message(BaseModel):
     role: str = Field(pattern="^(user|assistant)$")
@@ -86,7 +99,7 @@ def health():
 
 
 @app.post("/chat", response_model=ChatResponse)
-def chat(req: ChatRequest):
+def chat(req: ChatRequest, jeton_patient: str = Depends(verifier_acces)):
     # 1. Recherche dans la base de connaissances
     passages = []
     if RAG_DISPONIBLE:
