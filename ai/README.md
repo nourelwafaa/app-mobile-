@@ -3,7 +3,7 @@
 Documentation du composant IA de l'application Lupus+ (projet de Master 2).
 Ce document décrit uniquement LupIA ; il est mis à jour à chaque étape du projet.
 
-**État : jour 3 sur 10** — chat de bout en bout fonctionnel ; base de connaissances indexée (RAG à brancher le jour 4). — chat de base fonctionnel de bout en bout (Flutter → Node → Python → Gemini).
+**État : jour 4 sur 10** — chat avec réponses appuyées sur la base de connaissances et sources citées ; lecture des données patient à venir (jour 5).
 
 ## 1. Objectif
 
@@ -109,7 +109,7 @@ Si le service Python n'est pas lancé, le reste de l'application fonctionne norm
 | 1 | Analyse, architecture, MVP | Fait |
 | 2 | Service FastAPI + Gemini, chat connecté à Flutter | Fait |
 | 3 | Base de connaissances (extraction, découpage, embeddings, ChromaDB) | Fait |
-| 4 | RAG avec références aux sources | À faire |
+| 4 | RAG avec références aux sources | Fait |
 | 5 | Lecture des données patient via les API Node | À faire |
 | 6 | Boucle d'appel d'outils, détection d'urgence | À faire |
 | 7 | Enregistrement de symptômes et prises après confirmation, résumé de consultation | À faire |
@@ -141,3 +141,29 @@ Choix et mesures :
 - Distance cosinus du meilleur passage : 0,18 à 0,31 pour des questions sur le lupus, 0,44 pour une question hors sujet. Seuil de pertinence retenu : 0,35.
 - Quota gratuit observé : 100 requêtes par minute pour les embeddings (chaque texte d'un lot compte), d'où des pauses entre les lots.
 - Précaution : la notice du médicament contient des posologies ; LupIA ne doit jamais indiquer de dose.
+
+## 10. Réponses appuyées sur les sources (jour 4)
+
+Déroulement d'un message dans le service Python (`ai/main.py`, `ai/rag.py`) :
+
+1. Le message est vectorisé (`gemini-embedding-001`, 768 dimensions, type « question ») et comparé aux 628 passages de ChromaDB : 5 passages demandés, seuls ceux de distance cosinus ≤ 0,35 sont gardés.
+2. Une relance très courte (« et la grossesse ? ») sans résultat est recherchée à nouveau avec la question précédente.
+3. Les passages gardés sont numérotés et joints au message ; le modèle doit citer le numéro `[n]` à la fin de chaque phrase appuyée par un passage.
+4. Si aucun passage n'est pertinent, LupIA ne donne aucune information médicale : elle l'indique et renvoie vers le médecin.
+5. Les sources renvoyées sont uniquement celles citées dans la réponse (titre, page, URL).
+
+Règles de sécurité de la consigne : pas de diagnostic, jamais « normal », aucune dose, aucun conseil de commencer/arrêter/modifier un traitement (renvoi vers le médecin), invitation à appeler les secours en cas d'urgence, conservation des nuances des sources, refus de prétendre accéder aux données du patient.
+
+Mise à jour des routes :
+
+- Service Python `POST /chat` : renvoie `{ reponse, sources: [ { numeros, titre, page, url } ] }` ; erreur **429** si le quota Gemini est atteint.
+- Node `POST /api/patients/me/lupia/chat` : renvoie aussi `sources` ; **429** avec le message « LupIA est très sollicitée en ce moment. Réessayez dans une minute. » ; les sources sont enregistrées dans `lupia_messages.sources` (migration `backend/database/11_lupia_sources.sql`, à appliquer sur chaque base locale).
+- Node `GET /api/patients/me/lupia/historique` : chaque message contient `sources`.
+- Flutter : les sources sont ajoutées en texte sous la réponse ; un affichage dédié est prévu au jour 8.
+
+Limites connues :
+
+- Une citation `[n]` prouve que le passage a été fourni au modèle, pas qu'il soutient exactement la phrase : vérification par échantillon dans les tests (jour 9).
+- La notice du médicament contient des posologies : elles peuvent être récupérées par la recherche, l'interdiction de donner une dose repose sur la consigne, à tester.
+- Le numéro de page est celui du PDF (visionneuse), pas toujours celui imprimé dans le document.
+- La base ne contient que 4 documents.
