@@ -49,7 +49,7 @@ exports.envoyerMessage = async (req, res) => {
             });
             if (r.status === 429) {
                 return res.status(429).json({
-                    message: "LupIA est très sollicitée en ce moment. Réessayez dans une minute."
+                    message: "LupIA est très sollicitée en ce moment. Réessayez dans une minute. En cas d'urgence, appelez le 14 ou le 115."
                 });
             }
             if (!r.ok) throw new Error(`Service IA : HTTP ${r.status}`);
@@ -60,7 +60,7 @@ exports.envoyerMessage = async (req, res) => {
         } catch (erreurIA) {
             console.error("Erreur service IA :", erreurIA.message);
             return res.status(503).json({
-                message: "LupIA est momentanément indisponible. Réessayez dans un instant."
+                message: "LupIA est momentanément indisponible. Réessayez dans un instant. En cas d'urgence, appelez le 14 ou le 115."
             });
         }
 

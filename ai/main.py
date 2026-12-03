@@ -7,6 +7,8 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
 import secrets
+import agent
+import urgences
 
 load_dotenv()
 
@@ -40,10 +42,16 @@ Règles de contenu
 
 Sécurité
 - Tu ne poses jamais de diagnostic, tu ne dis jamais qu'un symptôme est « normal » ou « sans gravité » et tu ne prescris rien.
-- Tu n'indiques jamais de dose ni de posologie.
+- Tu ne promets jamais qu'un symptôme va s'améliorer, disparaître ou « passer » avec le traitement.
+- Tu n'indiques jamais de dose ni de posologie tirées de la base de connaissances ou de ta mémoire, et tu ne conseilles jamais de dose.
 - Tu ne dis jamais de commencer, d'arrêter ou de modifier un médicament : tu invites à en parler au médecin avant tout changement.
 - Urgence (douleur à la poitrine, difficulté à respirer, perte de connaissance, convulsions, idées suicidaires) : tu invites immédiatement à contacter les secours ou à se rendre aux urgences.
-- Tu ne prétends jamais avoir accès aux données de la personne ni enregistrer quoi que ce soit : tu ne peux pas encore le faire.
+Données du patient
+- Tu disposes d'outils pour consulter les données de la personne : suivi, statistiques, traitements, prises, rendez-vous, analyses. Tu les utilises UNIQUEMENT quand la question porte sur ses propres données. Pour une question médicale générale, une salutation ou une simple conversation, tu n'appelles aucun outil.
+- Tu n'utilises que les données renvoyées par les outils : tu n'inventes jamais une valeur. Si un outil ne renvoie rien, tu le dis simplement.
+- Tu peux rappeler ce qui est enregistré dans la liste de traitements de la personne (nom, dosage, horaires), car ce sont ses propres données, mais tu ne conseilles jamais de changer une dose.
+- Tu décris l'évolution de ses chiffres sans jamais l'interpréter médicalement (pas de « c'est bon signe » ni « c'est inquiétant ») et tu l'invites à en parler à son médecin.
+- Tu ne peux pas encore enregistrer ou modifier quoi que ce soit : tu ne prétends jamais l'avoir fait.
 
 Style
 - Français, vouvoiement, ton chaleureux et rassurant, sans minimiser ce que la personne ressent.
@@ -100,6 +108,12 @@ def health():
 
 @app.post("/chat", response_model=ChatResponse)
 def chat(req: ChatRequest, jeton_patient: str = Depends(verifier_acces)):
+    # 0. Urgences : réponse fixe, sans appeler le modèle
+    type_urgence = urgences.detecter(req.message)
+    if type_urgence:
+        print(f"[LupIA] urgence détectée : {type_urgence}")
+        return ChatResponse(reponse=urgences.MESSAGES[type_urgence], sources=[])
+    
     # 1. Recherche dans la base de connaissances
     passages = []
     if RAG_DISPONIBLE:
@@ -131,20 +145,14 @@ def chat(req: ChatRequest, jeton_patient: str = Depends(verifier_acces)):
     ]
     contents.append(types.Content(role="user", parts=[types.Part(text=message)]))
 
-    # 3. Appel à Gemini
+    # 3. Appel à Gemini (avec boucle d'outils)
     try:
-        result = client.models.generate_content(
-            model=MODEL,
-            contents=contents,
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT,
-                temperature=0.2,
-            ),
+        texte, outils_utilises = agent.repondre(
+            client, MODEL, SYSTEM_PROMPT, contents, jeton_patient
         )
     except Exception as e:
         raise erreur_gemini(e)
-
-    texte = (result.text or "").strip()
+    print(f"[LupIA] outils utilisés : {outils_utilises or 'aucun'}")
     if not texte:
         raise HTTPException(status_code=502, detail="Réponse vide du modèle")
 

@@ -3,7 +3,7 @@
 Documentation du composant IA de l'application Lupus+ (projet de Master 2).
 Ce document décrit uniquement LupIA ; il est mis à jour à chaque étape du projet.
 
-**État : jour 5 sur 10** — chat appuyé sur les sources, lien Node ↔ Python sécurisé, lecture des données du patient prête (appels d'outils par le modèle au jour 6).
+**État : jour 6 sur 10** — LupIA consulte les données du patient par appels d'outils et détecte les urgences ; enregistrement avec confirmation à venir (jour 7).
 
 ## 1. Objectif
 
@@ -111,7 +111,7 @@ Si le service Python n'est pas lancé, le reste de l'application fonctionne norm
 | 3 | Base de connaissances (extraction, découpage, embeddings, ChromaDB) | Fait |
 | 4 | RAG avec références aux sources | Fait |
 | 5 | Lecture des données patient via les API Node | Fait |
-| 6 | Boucle d'appel d'outils, détection d'urgence | À faire |
+| 6 | Boucle d'appel d'outils, détection d'urgence | Fait |
 | 7 | Enregistrement de symptômes et prises après confirmation, résumé de consultation | À faire |
 | 8 | Finitions Flutter (boutons, sources, erreurs) | À faire |
 | 9 | Tests et sécurité | À faire |
@@ -182,3 +182,23 @@ Limites de l'API existante qui s'imposent à LupIA :
 - Le suivi ne s'enregistre que pour le jour même et remplace le suivi du jour : toute modification devra relire le suivi du jour, le fusionner, puis le renvoyer en entier.
 - Les statistiques donnent le symptôme le plus fréquent, pas la liste des symptômes jour par jour.
 - Rendez-vous et analyses sont créés par le médecin, en lecture seule pour le patient ; pas d'historique des prises passées.
+
+## 12. Appels d'outils et détection d'urgence (jour 6)
+
+**Outils** (`ai/tools.py`). Sept outils de lecture sont déclarés à Gemini (nom, description, paramètres) : profil, suivi du jour, statistiques (7, 30 ou 90 jours), traitements, prises du jour, rendez-vous, analyses. Le modèle ne voit ni le code ni le jeton du patient. Notre code exécute l'outil demandé avec le jeton du patient (`node_api.py`), retire les identifiants internes, abrège les statistiques et renvoie le résultat au modèle.
+
+**Boucle** (`ai/agent.py`, écrite avec le SDK, sans framework) : le modèle demande des outils, Python les exécute et lui renvoie les résultats, jusqu'à la réponse finale ; 3 allers-retours maximum (quota gratuit : 15 requêtes par minute pour le modèle), puis réponse sans outils.
+
+**Recherche documentaire** : elle reste automatique (une recherche avant chaque réponse). Elle n'est pas un outil, pour économiser le quota du modèle et empêcher le modèle de répondre à une question médicale sans passages.
+
+**Règles ajoutées à la consigne** : les outils ne servent que pour les données propres au patient ; aucune valeur inventée ; le dosage enregistré peut être rappelé mais jamais conseillé ; aucune interprétation médicale des chiffres ; aucune promesse d'amélioration ; aucune action d'enregistrement tant que la confirmation n'existe pas.
+
+**Détection d'urgence** (`ai/urgences.py`) : avant tout appel au modèle, le message est normalisé (minuscules, sans accents) et comparé à des expressions (douleur thoracique, difficulté à respirer, perte de connaissance, convulsions, saignements, signes d'AVC, idées suicidaires). Un message fixe est renvoyé, sans appel au modèle. Numéros cités : Protection civile 14, assistance médicale 115 (**à confirmer auprès d'une source officielle algérienne**). Aucun numéro d'écoute psychologique n'est cité faute de source vérifiée. Les messages de secours de Node (429, 503) rappellent aussi ces numéros.
+
+Limites :
+
+- La détection repose sur des mots-clés : elle ne couvre pas toutes les formulations (faux négatifs possibles) et peut se déclencher sur un message qui évoque le suicide sans détresse (choix prudent).
+- Elle se trouve dans le service Python : si ce service est arrêté, seul le rappel des numéros dans le message d'erreur subsiste.
+- Chaque outil appelé coûte une requête de plus au modèle.
+
+Tests : `python test_tools.py` (outils et choix d'outils par le modèle), `python test_urgences.py` (18 cas).
