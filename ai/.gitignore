@@ -1,0 +1,8 @@
+.env
+__pycache__/
+.venv/
+chroma_db/
+knowledge/
+chunks.jsonl
+test_*.py
+eval_*.py

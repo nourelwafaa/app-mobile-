@@ -35,8 +35,12 @@ class ApiClient {
 
   Future<Map<String, dynamic>> get(String path) => _request('GET', path);
 
-  Future<Map<String, dynamic>> post(String path, Map<String, dynamic> body) =>
-      _request('POST', path, body: body);
+  Future<Map<String, dynamic>> post(
+    String path,
+    Map<String, dynamic> body, {
+    Duration? timeout,
+  }) =>
+      _request('POST', path, body: body, timeout: timeout);
 
   Future<Map<String, dynamic>> put(String path, Map<String, dynamic> body) =>
       _request('PUT', path, body: body);
@@ -45,6 +49,7 @@ class ApiClient {
     String method,
     String path, {
     Map<String, dynamic>? body,
+    Duration? timeout,
   }) async {
     final uri = Uri.parse('$baseUrl$path');
     final headers = <String, String>{
@@ -66,7 +71,7 @@ class ApiClient {
         default:
           call = http.get(uri, headers: headers);
       }
-      res = await call.timeout(const Duration(seconds: 15));
+      res = await call.timeout(timeout ?? const Duration(seconds: 15));
     } on TimeoutException {
       throw ApiException('Le serveur ne répond pas. Réessayez.');
     } catch (_) {

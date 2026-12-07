@@ -5,7 +5,17 @@ class ChatMessage {
   final String text;
   final bool mine;
   final String time;
-  ChatMessage(this.text, this.mine, this.time);
+
+  /// Sources citées (ex. LupIA) : affichées en petit sous le message.
+  final List<String> sources;
+  ChatMessage(this.text, this.mine, this.time, {this.sources = const []});
+}
+
+/// Réponse enrichie renvoyée par onSendRich.
+class ChatReply {
+  final String text;
+  final List<String> sources;
+  ChatReply(this.text, {this.sources = const []});
 }
 
 /// Écran de discussion réutilisé pour LupIA et pour le chat avec un médecin.
@@ -18,6 +28,11 @@ class ChatView extends StatefulWidget {
   /// Si fourni : génère la réponse automatique (ex. LupIA). Sinon, pas de réponse.
   /// TODO : remplacer par un appel au backend quand les routes existeront.
   final Future<String> Function(String message)? onSend;
+  /// Variante de onSend qui permet d'ajouter des sources sous la réponse.
+  final Future<ChatReply> Function(String message)? onSendRich;
+
+  /// Avertissement affiché au-dessus de la zone de saisie (facultatif).
+  final String? disclaimer;
 
   const ChatView({
     super.key,
@@ -26,6 +41,8 @@ class ChatView extends StatefulWidget {
     this.initial = const [],
     this.quickReplies = const [],
     this.onSend,
+    this.onSendRich,
+    this.disclaimer,
   });
 
   @override
@@ -46,7 +63,7 @@ class _ChatViewState extends State<ChatView> {
   void _scrollDown() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scroll.hasClients) {
-        _scroll.animateTo(_scroll.position.maxScrollExtent,
+        _scroll.animateTo(0,
             duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
       }
     });
@@ -54,23 +71,32 @@ class _ChatViewState extends State<ChatView> {
 
   Future<void> _send(String text) async {
     final t = text.trim();
-    if (t.isEmpty) return;
+    if (t.isEmpty || _typing) return;
     setState(() {
       _messages.add(ChatMessage(t, true, _now()));
       _ctrl.clear();
     });
     _scrollDown();
-    if (widget.onSend != null) {
+    if (widget.onSendRich != null || widget.onSend != null) {
       setState(() => _typing = true);
-      final reply = await widget.onSend!(t);
+      ChatReply reply;
+      try {
+        reply = widget.onSendRich != null
+            ? await widget.onSendRich!(t)
+            : ChatReply(await widget.onSend!(t));
+      } catch (_) {
+        reply = ChatReply("Une erreur est survenue. Réessayez dans un instant.");
+      }
       if (!mounted) return;
       setState(() {
         _typing = false;
-        _messages.add(ChatMessage(reply, false, _now()));
+        _messages
+            .add(ChatMessage(reply.text, false, _now(), sources: reply.sources));
       });
       _scrollDown();
     }
   }
+  
 
   @override
   void dispose() {
@@ -115,17 +141,18 @@ class _ChatViewState extends State<ChatView> {
           Expanded(
             child: ListView.builder(
               controller: _scroll,
+              reverse: true,
               padding: const EdgeInsets.all(16),
               itemCount: _messages.length + (_typing ? 1 : 0),
               itemBuilder: (_, i) {
-                if (i == _messages.length) {
+                if (_typing && i == 0) {
                   return const Padding(
                     padding: EdgeInsets.all(8),
                     child: Text('…',
                         style: TextStyle(color: AppColors.muted, fontSize: 18)),
                   );
                 }
-                final m = _messages[i];
+                final m = _messages[_messages.length - 1 - (i - (_typing ? 1 : 0))];
                 return Align(
                   alignment:
                       m.mine ? Alignment.centerRight : Alignment.centerLeft,
@@ -153,6 +180,19 @@ class _ChatViewState extends State<ChatView> {
                                       m.mine ? Colors.white : AppColors.text)),
                         ),
                         const SizedBox(height: 4),
+                        if (m.sources.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              'Sources :\n${m.sources.map((s) => '• $s').join('\n')}',
+                              style: const TextStyle(
+                                  fontSize: 10,
+                                  fontStyle: FontStyle.italic,
+                                  color: AppColors.muted),
+                            ),
+                          ),
+                        ],
                         Text(m.time,
                             style: TextStyle(
                                 fontSize: 9,
@@ -166,6 +206,15 @@ class _ChatViewState extends State<ChatView> {
               },
             ),
           ),
+          if (widget.disclaimer != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: Text(
+                widget.disclaimer!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 10, color: AppColors.muted),
+              ),
+            ),
           if (widget.quickReplies.isNotEmpty)
             SizedBox(
               height: 40,
@@ -180,7 +229,7 @@ class _ChatViewState extends State<ChatView> {
                         label: Text(q, style: const TextStyle(fontSize: 11)),
                         backgroundColor: Colors.white,
                         side: const BorderSide(color: AppColors.border),
-                        onPressed: () => _send(q),
+                        onPressed: _typing ? null : () => _send(q),
                       ),
                     ),
                 ],
