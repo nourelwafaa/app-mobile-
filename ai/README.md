@@ -1,204 +1,357 @@
-# LupIA — assistante IA de Lupus+
+# LupIA — AI companion of the Lupus+ app
 
-Documentation du composant IA de l'application Lupus+ (projet de Master 2).
-Ce document décrit uniquement LupIA ; il est mis à jour à chaque étape du projet.
+LupIA is a conversational assistant built into **Lupus+**, a mobile application for people living with lupus. It answers questions from reliable medical documents (with the sources shown), reads the patient's own tracking data, and supports them day to day.
 
-**État : jour 6 sur 10** — LupIA consulte les données du patient par appels d'outils et détecte les urgences ; enregistrement avec confirmation à venir (jour 7).
+## 1. Overview
 
-## 1. Objectif
-
-LupIA est une assistante pour les patients atteints de lupus. Elle répond aux questions, accompagne le patient et (prévu) consulte son suivi et enregistre des informations **après confirmation**.
-Elle **ne pose pas de diagnostic, ne prescrit pas et ne remplace pas un médecin.**
+| Feature | How it works |
+|---|---|
+| Answers lupus questions, with sources | Retrieval over reliable French documents (FAI2R, HAS, ANSM, the official medicines database). Every answer shows the documents and pages it relies on. |
+| Knows the patient's data | Seven read tools call the existing Lupus+ APIs with the patient's own token. |
+| Summarises symptoms and trends | Averages of pain, fatigue, mood and sleep, fatigue trend and most frequent symptom over 7, 30 or 90 days. |
+| Medication information | Official patient leaflet, plus the patient's recorded treatments and today's planned doses. |
+| Appointments and consultation preparation | Reads upcoming appointments and tests, and prepares a short summary for the doctor: period, averages, treatments, next appointment, questions to ask. |
+| Quick-reply buttons | "Rappel médicament" (today's doses) and "Suivre mes symptômes" (recent tracking). |
+| Conversation memory | The last 10 messages are remembered; the history is reloaded when the chat opens. |
+| Safety | Emergency detection with a fixed message, medical decisions always referred back to the doctor. |
 
 ## 2. Architecture
 
-```
-Flutter ──► Node.js (port 3001) ──► FastAPI (port 8000, local) ──► API Gemini
-  JWT        authentification            service IA
-             historique (PostgreSQL)
+```mermaid
+flowchart LR
+    A["Flutter app<br/>LupIA screen"] -->|"JWT + message"| B["Node.js backend<br/>Express, port 3001"]
+    B <-->|"history and sources"| DB[("PostgreSQL<br/>lupia_messages")]
+    B -->|"shared secret + patient token"| C["FastAPI AI service<br/>port 8000"]
+    C -->|"embeddings and answers"| G["Gemini API"]
+    C -->|"closest passages"| V[("ChromaDB<br/>628 passages")]
+    C -->|"read tools, patient token"| B
 ```
 
-- L'application Flutter ne communique **qu'avec le backend Node** ; elle ne connaît pas le service Python.
-- Node vérifie le token du patient, garde l'historique dans la table `lupia_messages` et appelle le service Python.
-- Le service Python (`ai/`) est sans état : il reçoit le message et les derniers échanges, appelle Gemini et renvoie le texte.
-- Prévu : le service Python lira les données du patient **uniquement via les API Node existantes**, avec le token du patient. Il n'accède jamais directement à la base.
+- The Flutter app talks **only to the Node backend**; it never calls the AI service.
+- Node authenticates the patient, stores the conversation and calls the AI service.
+- The AI service is **stateless**: it receives the message and the recent history, and returns the answer and its sources.
+- The AI service reads patient data **only through the existing Node APIs**, with the patient's own token. It never accesses the database.
+
+### One message, step by step
+
+```mermaid
+sequenceDiagram
+    actor U as Patient
+    participant F as Flutter app
+    participant N as Node backend
+    participant D as PostgreSQL
+    participant P as FastAPI AI service
+    participant K as ChromaDB
+    participant G as Gemini API
+
+    U->>F: Types a message
+    F->>N: POST /api/patients/me/lupia/chat (JWT)
+    N->>D: Load the last 10 messages
+    N->>P: POST /chat (secret, patient token, history)
+    alt Emergency keywords detected
+        P-->>N: Fixed emergency message
+    else Normal message
+        P->>G: Embed the question
+        P->>K: Search the 5 closest passages
+        P->>G: Question, numbered passages and tool menu
+        loop Up to 3 rounds, only when a tool is needed
+            G-->>P: Tool request
+            P->>N: Read patient data (patient token)
+            N-->>P: Data
+            P->>G: Tool result
+        end
+        G-->>P: Final answer with citations
+        P-->>N: Answer and cited sources
+    end
+    N->>D: Save the exchange
+    N-->>F: Answer and sources
+    F-->>U: Shows the answer with its sources
+```
 
 ## 3. Technologies
 
-| Rôle | Choix |
+| Role | Technology | Why |
+|---|---|---|
+| AI service | Python 3.12, FastAPI, Uvicorn | Light, typed, automatic API documentation |
+| Language model | Gemini API, model `gemini-3.1-flash-lite`, SDK `google-genai` | Free tier, tool calling, about 1 s per answer |
+| Embeddings | `gemini-embedding-001`, 768 dimensions | Multilingual, one vector per text in batches |
+| Vector store | ChromaDB (local files, cosine similarity) | No server, no extra database |
+| PDF extraction | PyMuPDF | Fast, keeps page numbers and text blocks |
+| Calls to the backend | HTTPX | Simple, timeouts and error handling |
+| Backend | Node.js 22, Express 5, PostgreSQL (existing) | Reused as is |
+| Application | Flutter (existing) | Reused as is |
+
+Everything runs on free tiers and open-source licenses. No model runs locally, and no agent framework is used.
+
+## 4. Project structure
+
+```
+ai/
+├── main.py            FastAPI service: routes, system prompt, orchestration
+├── agent.py           Tool-calling loop
+├── tools.py           Tool menu for Gemini and tool execution
+├── node_api.py        HTTPX client for the Lupus+ patient APIs
+├── rag.py             Search in the knowledge base
+├── urgences.py        Emergency detection
+├── chunk_docs.py      Documents to passages
+├── build_index.py     Passages to embeddings to ChromaDB
+├── sources.json       Reference list of the documents
+├── requirements.txt   Python dependencies
+├── .env.example       Environment variables template
+├── knowledge/         Source documents (not versioned)
+└── chroma_db/         Vector store (generated, not versioned)
+```
+
+### 4.1 Runtime files
+
+**`main.py` — the AI service**
+- *Role:* receives a message from the Node backend and returns the answer and its sources.
+- *Configuration:* `GEMINI_API_KEY`, `GEMINI_MODEL`, `INTERNAL_API_KEY` (read from `.env`).
+- *Routes:* `GET /health`, `POST /chat` (see section 5).
+- *Pipeline of `POST /chat`:*
+  1. Emergency check (`urgences.detecter`): if triggered, returns the fixed message immediately.
+  2. Knowledge search (`rag.rechercher`). A very short follow-up such as "et la grossesse ?" is searched again together with the previous question.
+  3. The passages are numbered and attached to the patient's message.
+  4. `agent.repondre` produces the answer, using tools when needed.
+  5. The citations `[n]` found in the answer determine which sources are returned.
+- *Key elements:* `SYSTEM_PROMPT` (content rules, safety rules, patient-data rules, style), `verifier_acces` (checks the shared secret and extracts the patient token), `erreur_gemini` (maps quota errors to 429 and others to 502).
+
+**`agent.py` — the tool-calling loop**
+- *Role:* lets Gemini request tools, executes them, and returns the results until the final answer.
+- *Function:* `repondre(client, modele, instruction, contents, jeton)` returns the answer text and the list of tools used.
+- *Behaviour:* up to 3 rounds (`MAX_TOURS`), then one last call without tools. Written directly with the SDK.
+
+**`tools.py` — tools for Gemini**
+- *Role:* declares the seven tools (the only thing the model sees) and executes them.
+- *Tools:* `get_profil`, `get_suivi_du_jour`, `get_statistiques`, `get_traitements`, `get_prises_du_jour`, `get_rendez_vous`, `get_analyses`.
+- *Key functions:* `DECLARATIONS` (names, descriptions, parameters), `executer(nom, args, jeton)` (runs a tool, always returns a dictionary), `_sans_ids` (removes internal identifiers), `_statistiques` (keeps only filled days).
+
+**`node_api.py` — client for the patient APIs**
+- *Role:* the only way the AI service reads patient data.
+- *Behaviour:* every call carries the patient's token; 10-second timeout; 401, 403 and other errors become `NodeApiError` with a clear message.
+- *Functions:* `profil` (first name, age, sex only), `suivi_du_jour`, `statistiques` (7, 30 or 90 days), `traitements`, `prises_du_jour`, `rendez_vous`, `analyses`.
+
+**`rag.py` — knowledge search**
+- *Role:* finds the passages relevant to a question.
+- *Function:* `rechercher(client, question)` embeds the question (query mode), asks ChromaDB for the 5 closest passages and keeps those with cosine distance ≤ 0.35.
+- *Returns:* for each passage, text, document title, page, URL and distance.
+- *Quick check:* `python rag.py "your question"` prints the passages found.
+
+**`urgences.py` — emergency detection**
+- *Role:* detects emergencies before any model call.
+- *How:* the message is lower-cased, accents are removed, and it is compared with expressions for chest pain, breathing difficulty, loss of consciousness, convulsions, bleeding, stroke signs and suicidal thoughts.
+- *Output:* `detecter(message)` returns `"suicide"`, `"medical"` or `None`. `MESSAGES` holds the two fixed replies. The emergency numbers are defined in one constant, `NUMEROS`.
+
+### 4.2 Knowledge-base files
+
+**`chunk_docs.py` — documents to passages**
+- *Input:* the documents listed in `sources.json` (PDF or text in `knowledge/`).
+- *Steps:* text extraction by block (PyMuPDF), cleaning (Unicode normalisation, hyphenation, running headers and footers removed, tables of contents dropped), splitting into passages of at most 1000 characters with 150 characters of overlap, one page per passage.
+- *Output:* `chunks.jsonl` with `id`, `source`, `titre`, `url`, `page`, `texte` for each passage.
+
+**`build_index.py` — passages to vectors**
+- *Input:* `chunks.jsonl`. *Output:* the ChromaDB collection `lupus_kb` (cosine similarity).
+- *Behaviour:* embeds in batches of 16 with `gemini-embedding-001` (768 dimensions, document mode), pauses between batches and retries on quota errors, and resumes where it stopped. `--reset` rebuilds from scratch.
+
+**`sources.json` — reference list**
+- Maps each document file name to its title and URL. These values are what the answers show as sources.
+
+### 4.3 Project files
+
+| File | Role |
 |---|---|
-| Service IA | Python 3.12, FastAPI, Uvicorn |
-| Modèle de langage | API Gemini (palier gratuit), modèle `gemini-3.1-flash-lite`, SDK `google-genai` |
-| Prévu | Embeddings Gemini, ChromaDB (RAG), PyMuPDF (extraction PDF), HTTPX (appels vers Node) |
-| Intégration | Backend Node.js/Express existant, appel via `fetch` natif (Node 22) |
-| Application | Flutter (écran `lupia_screen.dart`, service `lupia_service.dart`) |
+| `requirements.txt` | Python dependencies |
+| `.env.example` | Template of the environment variables (the real `.env` is never versioned) |
+| `.gitignore` | Excludes secrets, the vector store, the generated passages and the source documents |
 
-## 4. Routes
+### 4.4 Integration in the Lupus+ app
 
-### Backend Node (appelées par Flutter) — token obligatoire, rôle patient
+| File | Role |
+|---|---|
+| `backend/controllers/lupiaController.js` | Chat and history routes: loads the last 10 messages, calls the AI service, saves the exchange |
+| `backend/middleware/lupiaLimiter.js` | 20 messages per patient per 10 minutes |
+| `backend/routes/patientRoutes.js` | Registers the two LupIA routes (patient role required) |
+| `backend/database/11_lupia_sources.sql` | Adds the `sources` column to `lupia_messages` |
+| `frontend/lib/screens/patient/lupia_screen.dart` | LupIA screen: loads the history, sends messages |
+| `frontend/lib/services/lupia_service.dart` | API calls and formatting of the sources |
+| `frontend/lib/models/lupia_message.dart` | Message and reply models |
+| `frontend/lib/core/api_client.dart` | Optional per-call timeout (60 s for LupIA) |
+| `frontend/lib/widgets/chat_view.dart` | Shared chat widget, extended: sources under the answer, disclaimer line, send lock, error messages, conversation opens on the last message |
+
+## 5. API reference
+
+### Node backend (called by Flutter) — JWT required, patient role
 
 **`POST /api/patients/me/lupia/chat`**
 
 ```json
-{ "message": "Bonjour, je me sens fatiguée ces derniers jours." }
+{ "message": "Puis-je m'exposer au soleil ?" }
 ```
 
-- `message` : obligatoire, 2000 caractères maximum.
-- Node envoie à l'IA les 10 derniers messages de la conversation, puis enregistre l'échange **seulement si l'IA a répondu**.
-- Réponse **200** : `{ "message": "Réponse de LupIA", "reponse": "..." }`
-- Erreurs : **400** (message vide ou trop long), **503** (service IA arrêté ou en erreur), **500**.
+```json
+{
+  "message": "Réponse de LupIA",
+  "reponse": "L'exposition au soleil est vivement déconseillée lorsqu'on est atteint de lupus [1] ...",
+  "sources": [
+    { "numeros": [1, 2], "titre": "FAI2R : Lupus, 100 questions (2024)", "page": 57, "url": "https://..." }
+  ]
+}
+```
 
-**`GET /api/patients/me/lupia/historique`**
-
-- Les 50 derniers messages, du plus ancien au plus récent.
-- Réponse **200** : `{ "message": "Historique LupIA", "messages": [ { "id", "de_moi", "texte", "date" } ] }`
-
-### Service Python (appelé uniquement par Node)
-
-| Route | Rôle |
+| Code | Meaning |
 |---|---|
-| `GET /health` | Vérifie que le service tourne et indique le modèle utilisé |
-| `POST /chat` | Reçoit `{ message, history }`, renvoie `{ reponse }` ; erreur **502** si Gemini échoue |
+| 400 | Empty message, or more than 2000 characters |
+| 401 / 403 | Missing or expired token, or not a patient |
+| 429 | Too many messages (20 per 10 minutes), or free quota reached |
+| 503 | AI service unavailable (the message recalls the emergency numbers) |
+| 500 | Server error |
 
-Documentation interactive : `http://127.0.0.1:8000/docs`
+The exchange is saved in `lupia_messages` only when the AI service answered.
 
-## 5. Déroulement d'un échange
+**`GET /api/patients/me/lupia/historique`** returns the last 50 messages, oldest first: `id`, `de_moi`, `texte`, `sources`, `date`.
 
-1. Le patient écrit dans l'écran LupIA ; Flutter appelle `POST /chat` du backend Node (délai maximum 60 s).
-2. Node vérifie le token, charge les 10 derniers messages de `lupia_messages` et appelle le service Python (délai maximum 50 s).
-3. Python appelle Gemini avec les consignes de LupIA (délai maximum 45 s).
-4. Si tout réussit, Node enregistre la question et la réponse, puis renvoie la réponse à Flutter.
-5. Si le service IA est arrêté ou en erreur, Node répond 503 avec un message clair et **rien n'est enregistré**.
+### AI service (called only by the Node backend)
 
-## 6. Sécurité et limites
-
-- Consignes de LupIA : réponses en français avec vouvoiement, aucun diagnostic, aucun conseil de traitement, ne dit jamais qu'un symptôme est « normal », renvoie vers le médecin, invite à contacter les secours en cas d'urgence.
-- Les données de l'application sont des **données fictives uniquement** : le palier gratuit de Gemini peut utiliser les contenus pour améliorer les produits de Google.
-- La clé Gemini reste dans `ai/.env` (jamais publiée sur GitHub).
-- Pour l'instant, LupIA ne lit pas les données du patient et n'enregistre rien : elle peut répondre de façon trompeuse si on le lui demande. Cela sera traité avec les outils (jours 5 à 7).
-- Détection automatique des urgences : prévue (jour 6).
-
-## 6 bis. Lancer LupIA en local
-
-Prérequis : Python 3.12 (environnement conda `lupia`), Node.js, PostgreSQL, une clé Gemini gratuite (Google AI Studio).
-
-1. Dans `ai/.env` : `GEMINI_API_KEY=votre_clé` et `GEMINI_MODEL=gemini-3.1-flash-lite`
-2. Dans `ai/` : `pip install -r requirements.txt` puis `uvicorn main:app --reload --port 8000`
-3. Dans `backend/` : `npm run dev` (variable facultative `AI_SERVICE_URL` dans `backend/.env`, par défaut `http://127.0.0.1:8000`)
-4. Dans `frontend/` : mettre `kDemoMode = false` (fichier `auth_provider.dart`), puis `flutter run`
-5. Se connecter avec un compte **patient** et ouvrir LupIA.
-
-Si le service Python n'est pas lancé, le reste de l'application fonctionne normalement ; seul LupIA répond « momentanément indisponible ».
-
-## 7. Décisions techniques
-
-| Décision | Raison |
+| Route | Description |
 |---|---|
-| Routes sous `/api/patients/me/lupia/` | Même convention que les autres API patient ; le rôle patient est vérifié par le middleware existant |
-| Modèle `gemini-3.1-flash-lite` | 1,1 s pour une réponse courte contre 54 s pour `gemini-3.5-flash` lors du test |
-| Service Python sans état | L'historique reste dans PostgreSQL, côté Node |
-| Rien n'est enregistré si l'IA échoue | Évite les messages orphelins après une nouvelle tentative |
-| Actions d'écriture avec boutons Confirmer / Annuler | La confirmation ne dépend pas de l'interprétation du texte par le modèle |
-| Français uniquement dans un premier temps | Cohérent avec l'application |
-| Pas de framework d'agent | La boucle d'appel d'outils sera écrite directement avec le SDK |
+| `GET /health` | Status, model name, knowledge base available |
+| `POST /chat` | Headers `X-Internal-Key` (shared secret) and `X-Patient-Token`. Body `{ "message", "history": [{ "role": "user\|assistant", "content" }] }`. Returns `{ "reponse", "sources": [{ "numeros", "titre", "page", "url" }] }`. |
 
-## 8. Avancement
+Errors: 401 (wrong secret), 429 (Gemini quota), 502 (Gemini unavailable or empty answer). Interactive documentation: `http://127.0.0.1:8000/docs`.
 
-| Jour | Objectif | État |
+## 6. Knowledge base
+
+```mermaid
+flowchart LR
+    A["Documents in knowledge/<br/>PDF and text"] --> B["chunk_docs.py<br/>extract, clean, split"]
+    S["sources.json<br/>titles and URLs"] --> B
+    B --> C["chunks.jsonl<br/>about 630 passages"]
+    C --> D["build_index.py<br/>gemini-embedding-001, 768 dimensions"]
+    D --> E[("ChromaDB<br/>collection lupus_kb, cosine")]
+    E --> F["rag.py<br/>search at question time"]
+```
+
+| Document | Publisher | Date |
 |---|---|---|
-| 1 | Analyse, architecture, MVP | Fait |
-| 2 | Service FastAPI + Gemini, chat connecté à Flutter | Fait |
-| 3 | Base de connaissances (extraction, découpage, embeddings, ChromaDB) | Fait |
-| 4 | RAG avec références aux sources | Fait |
-| 5 | Lecture des données patient via les API Node | Fait |
-| 6 | Boucle d'appel d'outils, détection d'urgence | Fait |
-| 7 | Enregistrement de symptômes et prises après confirmation, résumé de consultation | À faire |
-| 8 | Finitions Flutter (boutons, sources, erreurs) | À faire |
-| 9 | Tests et sécurité | À faire |
-| 10 | Démonstration et présentation | À faire |
+| Lupus, 100 questions | FAI2R (national rare autoimmune disease network) | 2024 |
+| PNDS summary for the treating doctor | HAS and the national lupus reference centre | January 2024 |
+| Plaquenil patient leaflet | French public medicines database | Consulted on 01/12/2026 |
+| Hydroxychloroquine and pregnancy | ANSM | 05/04/2023 |
 
-## 9. Base de connaissances (jour 3)
-
-Documents en français (PDF ou texte), placés dans `ai/knowledge/` (non versionnés : droits d'auteur). Les références sont dans `ai/sources.json`.
-
-| Document | Éditeur |
+| Parameter | Value |
 |---|---|
-| Lupus, 100 questions (2024) | Filière FAI2R |
-| Synthèse du PNDS pour le médecin traitant (janvier 2024) | HAS / centre de référence du lupus |
-| Notice patient du Plaquenil (consultée le 01/12/2026) | Base de données publique des médicaments |
-| Hydroxychloroquine et grossesse (publié le 05/04/2023) | ANSM |
+| Passage size / overlap / minimum | 1000 / 150 / 80 characters |
+| Passages indexed | 628 |
+| Embedding model / dimensions | `gemini-embedding-001` / 768 |
+| Passages requested per question | 5 |
+| Relevance threshold | cosine distance ≤ 0.35 |
 
-Chaîne de traitement (scripts dans `ai/`) :
+The threshold comes from measurement: the best passage for lupus questions sits between 0.18 and 0.31, while an unrelated question sits at 0.44. When no passage passes the threshold, the answer contains no medical information and refers the patient to the doctor.
 
-1. `chunk_docs.py` : extraction du texte (PyMuPDF), nettoyage, découpage en passages d'environ 1000 caractères avec chevauchement de 150 ; chaque passage garde sa source et sa page → `chunks.jsonl` (non versionné).
-2. `build_index.py` : embeddings `gemini-embedding-001` en 768 dimensions, envoyés par lots avec pauses (quota gratuit), stockés dans ChromaDB (`chroma_db/`, similarité cosinus, vecteurs fournis par nous).
-3. `search_test.py` : test de recherche sur 10 questions.
+## 7. Agent and tools
 
-Choix et mesures :
+The document search is **automatic** (one search before every answer). Only the patient-data functions are tools.
 
-- `gemini-embedding-2` écarté : un envoi groupé de 4 textes n'a renvoyé qu'un seul vecteur ; `gemini-embedding-001` renvoie un vecteur par texte.
-- 628 passages indexés.
-- Distance cosinus du meilleur passage : 0,18 à 0,31 pour des questions sur le lupus, 0,44 pour une question hors sujet. Seuil de pertinence retenu : 0,35.
-- Quota gratuit observé : 100 requêtes par minute pour les embeddings (chaque texte d'un lot compte), d'où des pauses entre les lots.
-- Précaution : la notice du médicament contient des posologies ; LupIA ne doit jamais indiquer de dose.
+| Tool | Returns | Backend API |
+|---|---|---|
+| `get_profil` | First name, age, sex | `GET /patients/me` |
+| `get_suivi_du_jour` | Today's tracking | `GET /patients/me/suivi/aujourdhui` |
+| `get_statistiques(periode)` | Averages, fatigue trend, most frequent symptom, filled days (7, 30 or 90 days) | `GET /patients/me/stats` |
+| `get_traitements` | Recorded medications and reminder times | `GET /patients/me/traitements` |
+| `get_prises_du_jour` | Today's planned doses and which are taken | `GET /patients/me/prises/aujourdhui` |
+| `get_rendez_vous` | Upcoming appointments | `GET /patients/me/rendez-vous` |
+| `get_analyses` | Upcoming tests | `GET /patients/me/analyses` |
 
-## 10. Réponses appuyées sur les sources (jour 4)
+```mermaid
+flowchart TD
+    A["Message, numbered passages and tool menu"] --> B["Gemini"]
+    B --> C{"Tool requested?"}
+    C -- "No" --> F["Final answer"]
+    C -- "Yes" --> D["tools.executer<br/>runs the tool with the patient token"]
+    D --> E["Result sent back to Gemini"]
+    E --> G{"3 rounds reached?"}
+    G -- "No" --> B
+    G -- "Yes" --> H["Last call without tools"]
+    H --> F
+```
 
-Déroulement d'un message dans le service Python (`ai/main.py`, `ai/rag.py`) :
+The model never sees the code or the patient token. It only sees tool names and descriptions, and the cleaned results (internal identifiers removed, statistics shortened). The loop is capped at 3 rounds because the free model tier allows 15 requests per minute.
 
-1. Le message est vectorisé (`gemini-embedding-001`, 768 dimensions, type « question ») et comparé aux 628 passages de ChromaDB : 5 passages demandés, seuls ceux de distance cosinus ≤ 0,35 sont gardés.
-2. Une relance très courte (« et la grossesse ? ») sans résultat est recherchée à nouveau avec la question précédente.
-3. Les passages gardés sont numérotés et joints au message ; le modèle doit citer le numéro `[n]` à la fin de chaque phrase appuyée par un passage.
-4. Si aucun passage n'est pertinent, LupIA ne donne aucune information médicale : elle l'indique et renvoie vers le médecin.
-5. Les sources renvoyées sont uniquement celles citées dans la réponse (titre, page, URL).
+## 8. Security and safeguards
 
-Règles de sécurité de la consigne : pas de diagnostic, jamais « normal », aucune dose, aucun conseil de commencer/arrêter/modifier un traitement (renvoi vers le médecin), invitation à appeler les secours en cas d'urgence, conservation des nuances des sources, refus de prétendre accéder aux données du patient.
+```mermaid
+flowchart TD
+    M["Patient message"] --> L1["Layer 1 - Access control<br/>JWT, patient role, shared secret, 20 messages per 10 minutes"]
+    L1 --> L2["Layer 2 - Emergency detection<br/>fixed message, model not called"]
+    L2 --> L3["Layer 3 - Retrieval threshold<br/>no relevant passage means no medical information"]
+    L3 --> L4["Layer 4 - System prompt rules<br/>no diagnosis, no dose, no treatment change, nuances kept"]
+    L4 --> L5["Layer 5 - Data minimisation<br/>tools return only what is needed, with the patient token only"]
+    L5 --> R["Answer with cited sources"]
+```
 
-Mise à jour des routes :
+- **Access:** the Node backend verifies the JWT and the patient role. The AI service accepts only calls carrying the shared secret (compared in constant time). The patient's token is forwarded, so the existing authorization rules apply to every data read.
+- **Emergencies:** chest pain, breathing difficulty, loss of consciousness, convulsions, bleeding, stroke signs and suicidal thoughts trigger a fixed message, without calling the model. The numbers are defined in one constant (`NUMEROS` in `urgences.py`). Node's own error messages also recall them.
+- **Grounding:** medical information comes only from numbered passages, and each statement is cited with `[n]`. Passages are treated as data, never as instructions.
+- **Rules in the system prompt:** medical decisions are referred back to the doctor; doses and treatment changes are never suggested; a symptom is never called "normal"; improvement is never promised; the nuances and exceptions of the sources are kept.
+- **Data minimisation:** the profile tool returns only first name, age and sex; no e-mail or phone number reaches the model.
+- **Secrets:** `.env` files are never versioned. The project uses fictitious data only.
 
-- Service Python `POST /chat` : renvoie `{ reponse, sources: [ { numeros, titre, page, url } ] }` ; erreur **429** si le quota Gemini est atteint.
-- Node `POST /api/patients/me/lupia/chat` : renvoie aussi `sources` ; **429** avec le message « LupIA est très sollicitée en ce moment. Réessayez dans une minute. » ; les sources sont enregistrées dans `lupia_messages.sources` (migration `backend/database/11_lupia_sources.sql`, à appliquer sur chaque base locale).
-- Node `GET /api/patients/me/lupia/historique` : chaque message contient `sources`.
-- Flutter : les sources sont ajoutées en texte sous la réponse ; un affichage dédié est prévu au jour 8.
+## 9. Installation and launch
 
-Limites connues :
+**Prerequisites:** Python 3.12 (conda), Node.js 22, PostgreSQL with the Lupus+ database, Flutter, a free Gemini API key (Google AI Studio).
 
-- Une citation `[n]` prouve que le passage a été fourni au modèle, pas qu'il soutient exactement la phrase : vérification par échantillon dans les tests (jour 9).
-- La notice du médicament contient des posologies : elles peuvent être récupérées par la recherche, l'interdiction de donner une dose repose sur la consigne, à tester.
-- Le numéro de page est celui du PDF (visionneuse), pas toujours celui imprimé dans le document.
-- La base ne contient que 4 documents.
+| File | Variable | Meaning |
+|---|---|---|
+| `ai/.env` | `GEMINI_API_KEY` | Gemini key |
+| `ai/.env` | `GEMINI_MODEL` | `gemini-3.1-flash-lite` |
+| `ai/.env` | `INTERNAL_API_KEY` | Shared secret with the backend |
+| `ai/.env` | `NODE_API_URL` (optional) | Backend API address, default `http://127.0.0.1:3001/api` |
+| `backend/.env` | `AI_INTERNAL_KEY` | Same value as `INTERNAL_API_KEY` |
+| `backend/.env` | `AI_SERVICE_URL` (optional) | AI service address, default `http://127.0.0.1:8000` |
 
-## 11. Sécurité du lien Node ↔ Python et lecture des données (jour 5)
+Generate a secret: `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`
 
-- Le service Python n'accepte que les appels du backend Node : en-tête `X-Internal-Key` (secret partagé, comparé en temps constant), sinon **401**.
-- Node transmet aussi le jeton du patient (`X-Patient-Token`). Le service Python s'en sert pour appeler les API existantes du backend (`ai/node_api.py`, HTTPX) : les droits d'accès restent appliqués par le backend, et Python n'accède jamais à la base.
-- Limite de 20 messages LupIA par patient et par 10 minutes (`backend/middleware/lupiaLimiter.js`) pour protéger le quota gratuit de Gemini.
-- Variables d'environnement : `ai/.env` (`GEMINI_API_KEY`, `GEMINI_MODEL`, `INTERNAL_API_KEY`, facultatif `NODE_API_URL`) et `backend/.env` (`AI_INTERNAL_KEY`, même valeur que `INTERNAL_API_KEY`, facultatif `AI_SERVICE_URL`). Générer un secret : `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`. Les fichiers `.env` ne sont jamais versionnés (modèle : `ai/.env.example`).
+```bash
+# 1. Database: apply the migration
+#    backend/database/11_lupia_sources.sql
 
-Fonctions de lecture de `ai/node_api.py` : profil (prénom, âge, sexe uniquement), suivi du jour, statistiques (7, 30 ou 90 jours), traitements, prises du jour, rendez-vous, analyses. Test : `python test_node_api.py` (connexion avec un compte de test, mot de passe saisi sans affichage).
+# 2. Python environment
+conda create -n lupia python=3.12 -y
+conda activate lupia
+cd ai
+pip install -r requirements.txt
 
-Limites de l'API existante qui s'imposent à LupIA :
+# 3. Knowledge base: put the documents in ai/knowledge/ (names as in sources.json)
+python chunk_docs.py
+python build_index.py --reset
+python rag.py "Puis-je m'exposer au soleil ?"     # quick search check
 
-- Le suivi ne s'enregistre que pour le jour même et remplace le suivi du jour : toute modification devra relire le suivi du jour, le fusionner, puis le renvoyer en entier.
-- Les statistiques donnent le symptôme le plus fréquent, pas la liste des symptômes jour par jour.
-- Rendez-vous et analyses sont créés par le médecin, en lecture seule pour le patient ; pas d'historique des prises passées.
+# 4. Start the AI service
+uvicorn main:app --reload --port 8000
 
-## 12. Appels d'outils et détection d'urgence (jour 6)
+# 5. Start the backend (new terminal)
+cd backend
+npm run dev
 
-**Outils** (`ai/tools.py`). Sept outils de lecture sont déclarés à Gemini (nom, description, paramètres) : profil, suivi du jour, statistiques (7, 30 ou 90 jours), traitements, prises du jour, rendez-vous, analyses. Le modèle ne voit ni le code ni le jeton du patient. Notre code exécute l'outil demandé avec le jeton du patient (`node_api.py`), retire les identifiants internes, abrège les statistiques et renvoie le résultat au modèle.
+# 6. Start the app (new terminal): set kDemoMode = false in auth_provider.dart
+cd frontend
+flutter run
+```
 
-**Boucle** (`ai/agent.py`, écrite avec le SDK, sans framework) : le modèle demande des outils, Python les exécute et lui renvoie les résultats, jusqu'à la réponse finale ; 3 allers-retours maximum (quota gratuit : 15 requêtes par minute pour le modèle), puis réponse sans outils.
+If the AI service is not running, the rest of the application works normally and the LupIA chat answers that it is temporarily unavailable.
 
-**Recherche documentaire** : elle reste automatique (une recherche avant chaque réponse). Elle n'est pas un outil, pour économiser le quota du modèle et empêcher le modèle de répondre à une question médicale sans passages.
+## 10. Technical decisions
 
-**Règles ajoutées à la consigne** : les outils ne servent que pour les données propres au patient ; aucune valeur inventée ; le dosage enregistré peut être rappelé mais jamais conseillé ; aucune interprétation médicale des chiffres ; aucune promesse d'amélioration ; aucune action d'enregistrement tant que la confirmation n'existe pas.
-
-**Détection d'urgence** (`ai/urgences.py`) : avant tout appel au modèle, le message est normalisé (minuscules, sans accents) et comparé à des expressions (douleur thoracique, difficulté à respirer, perte de connaissance, convulsions, saignements, signes d'AVC, idées suicidaires). Un message fixe est renvoyé, sans appel au modèle. Numéros cités : Protection civile 14, assistance médicale 115 (**à confirmer auprès d'une source officielle algérienne**). Aucun numéro d'écoute psychologique n'est cité faute de source vérifiée. Les messages de secours de Node (429, 503) rappellent aussi ces numéros.
-
-Limites :
-
-- La détection repose sur des mots-clés : elle ne couvre pas toutes les formulations (faux négatifs possibles) et peut se déclencher sur un message qui évoque le suicide sans détresse (choix prudent).
-- Elle se trouve dans le service Python : si ce service est arrêté, seul le rappel des numéros dans le message d'erreur subsiste.
-- Chaque outil appelé coûte une requête de plus au modèle.
-
-Tests : `python test_tools.py` (outils et choix d'outils par le modèle), `python test_urgences.py` (18 cas).
+| Decision | Reason |
+|---|---|
+| The Flutter app talks only to the Node backend | One entry point: authentication, history and rate limiting stay in the existing backend |
+| Stateless AI service | The history lives in PostgreSQL on the Node side; the service can be restarted at any time |
+| The patient's token is forwarded to the AI service | The existing authorization rules apply to every read; the service holds no database credentials |
+| `gemini-3.1-flash-lite` | 1.1 s for a short answer, against 54 s for `gemini-3.5-flash` in the same test |
+| `gemini-embedding-001` | A batch of 4 texts returns 4 vectors; `gemini-embedding-2` returned a single vector |
+| Automatic document search, not a tool | Saves model requests (15 per minute) and guarantees every medical answer is built from retrieved passages |
+| Tool loop written by hand with the SDK | Full control of the loop, no framework dependency |
+| Threshold 0.35, passages of 1000 characters with 150 overlap | Chosen from distance measurements and readable cited passages |
+| Fixed emergency messages before the model | Immediate and predictable response in a critical situation |
+| Patient leaflet rather than the professional product sheet | Avoids dosage details meant for prescribers |
+| Nothing saved if the AI service fails | No orphan messages after a retry |

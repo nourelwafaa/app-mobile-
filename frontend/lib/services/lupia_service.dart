@@ -7,16 +7,14 @@ class LupiaService {
   final ApiClient api;
   LupiaService(this.api);
 
-  /// Ajoute sous la réponse la liste des documents cités.
-  /// (Affichage riche avec liens prévu plus tard dans ChatView.)
-  static String _avecSources(String texte, dynamic sources) {
-    if (sources is! List || sources.isEmpty) return texte;
-    final lignes = sources.map((s) {
+  /// ["[1, 2] Titre, p. 57", ...] à partir du champ `sources` du backend.
+  static List<String> _formaterSources(dynamic sources) {
+    if (sources is! List) return [];
+    return sources.map((s) {
       final m = s as Map<String, dynamic>;
       final numeros = (m['numeros'] as List?)?.join(', ') ?? '';
       return '[$numeros] ${m['titre']}, p. ${m['page']}';
-    }).join('\n');
-    return '$texte\n\nSources :\n$lignes';
+    }).toList();
   }
 
   /// GET /api/patients/me/lupia/historique
@@ -28,18 +26,23 @@ class LupiaService {
       final date = (j['date'] ?? '').toString();
       // "2026-11-30T15:14:35" -> "15:14"
       final heure = date.length >= 16 ? date.substring(11, 16) : '';
-      final texte = _avecSources(j['texte'].toString(), j['sources']);
-      return LupiaMessage(texte, j['de_moi'] == true, heure);
+      return LupiaMessage(
+        j['texte'].toString(),
+        j['de_moi'] == true,
+        heure,
+        sources: _formaterSources(j['sources']),
+      );
     }).toList();
   }
 
-  /// POST /api/patients/me/lupia/chat -> réponse de LupIA (avec ses sources)
-  Future<String> envoyer(String message) async {
+  /// POST /api/patients/me/lupia/chat
+  Future<LupiaReponse> envoyer(String message) async {
     final data = await api.post(
       '/patients/me/lupia/chat',
       {'message': message},
       timeout: const Duration(seconds: 60),
     );
-    return _avecSources(data['reponse'].toString(), data['sources']);
+    return LupiaReponse(
+        data['reponse'].toString(), _formaterSources(data['sources']));
   }
 }

@@ -4,3 +4,5 @@ __pycache__/
 chroma_db/
 knowledge/
 chunks.jsonl
+test_*.py
+eval_*.py

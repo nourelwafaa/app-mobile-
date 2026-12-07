@@ -3,7 +3,7 @@ import re
 import unicodedata
 
 # À vérifier auprès d'une source officielle algérienne avant la démonstration
-NUMEROS = "Protection civile : 14 · Assistance médicale : 115"
+NUMEROS = "Protection civile : 14 ou 1021 (numéro vert) · Assistance médicale : 115"
 
 _MEDICAL = [
     r"douleurs?\s+(a|dans|au)\s+(la\s+|le\s+)?(poitrine|thorax|coeur)",

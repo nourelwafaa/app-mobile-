@@ -52,20 +52,25 @@ class _LupiaScreenState extends State<LupiaScreen> {
                     false,
                     _maintenant()),
               ]
-            : [for (final m in anciens) ChatMessage(m.texte, m.deMoi, m.heure)];
+            : [
+                for (final m in anciens)
+                  ChatMessage(m.texte, m.deMoi, m.heure, sources: m.sources)
+              ];
 
         return ChatView(
           title: 'LupIA',
           subtitle: 'En ligne',
           initial: initial,
           quickReplies: const ['Rappel médicament', 'Suivre mes symptômes'],
-          onSend: (msg) async {
+          disclaimer: "LupIA ne remplace pas l'avis de votre médecin.",
+          onSendRich: (msg) async {
             try {
-              return await _service.envoyer(msg);
+              final r = await _service.envoyer(msg);
+              return ChatReply(r.texte, sources: r.sources);
             } on ApiException catch (e) {
-              return e.message;
+              return ChatReply(e.message);
             } catch (_) {
-              return "Une erreur est survenue. Réessayez dans un instant.";
+              return ChatReply("Une erreur est survenue. Réessayez dans un instant.");
             }
           },
         );
