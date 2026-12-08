@@ -12,7 +12,8 @@ const COLONNES_DOCUMENT = `
     d.titre,
     d.type_document,
     d.date_document,
-    d.fichier_url`;
+    d.fichier_url,
+    d.contenu`;
 
 // ---------- Routes patient ----------
 
@@ -109,7 +110,7 @@ exports.ajouterDocument = async (req, res) => {
     const patientId = lirePatientId(req, res);
     if (patientId === null) return;
 
-    const { titre, type_document, date_document } = req.body || {};
+    const { titre, type_document, date_document, contenu } = req.body || {};
     const t = typeof titre === "string" ? titre.trim() : "";
     if (!t) return res.status(400).json({ message: "Le titre est obligatoire" });
     if (t.length > 150) return res.status(400).json({ message: "Titre trop long (150 caractères max)" });
@@ -123,6 +124,15 @@ exports.ajouterDocument = async (req, res) => {
         return res.status(400).json({ message: "Date invalide (format AAAA-MM-JJ)" });
     }
 
+    // Texte du document : obligatoire pour un compte rendu, facultatif sinon
+    const texte = typeof contenu === "string" ? contenu.trim() : "";
+    if (texte.length > 10000) {
+        return res.status(400).json({ message: "Texte trop long (10 000 caractères max)" });
+    }
+    if (type_document === "compte_rendu" && !texte) {
+        return res.status(400).json({ message: "Le texte du compte rendu est obligatoire" });
+    }
+
     try {
         const suivi = await db.query(
             "SELECT 1 FROM suivi_medical WHERE medecin_id = $1 AND patient_id = $2",
@@ -133,10 +143,10 @@ exports.ajouterDocument = async (req, res) => {
         }
 
         const result = await db.query(
-            `INSERT INTO documents_medicaux AS d (patient_id, titre, type_document, date_document)
-             VALUES ($1, $2, $3, COALESCE($4::date, CURRENT_DATE))
+            `INSERT INTO documents_medicaux AS d (patient_id, titre, type_document, date_document, contenu)
+             VALUES ($1, $2, $3, COALESCE($4::date, CURRENT_DATE), $5)
              RETURNING ${COLONNES_DOCUMENT}`,
-            [patientId, t, type_document, avecDate ? date_document : null]
+            [patientId, t, type_document, avecDate ? date_document : null, texte || null]
         );
         res.status(201).json({ message: "Document ajouté", document: result.rows[0] });
     } catch (error) {

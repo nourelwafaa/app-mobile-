@@ -517,7 +517,8 @@ Types de document : `ordonnance`, `analyse`, `compte_rendu`, `imagerie`, `autre`
       "titre": "Ordonnance Plaquenil",
       "type_document": "ordonnance",
       "date_document": "2026-11-02",
-      "fichier_url": null
+      "fichier_url": null,
+      "contenu": "Texte du document (compte rendu…), ou null"
     }
   ]
 }
@@ -561,15 +562,16 @@ Erreur : **404** (« Dossier introuvable ou non partagé avec vous »)
 {
   "titre": "Radio des mains",
   "type_document": "imagerie",
-  "date_document": "2026-11-25"
+  "date_document": "2026-11-25",
+  "contenu": "Patient stable, poursuite du traitement."
 }
 ```
 
 - `titre` et `type_document` : obligatoires ; `date_document` : optionnel (aujourd'hui par défaut)
-- Le patient doit être suivi par le médecin
+- `contenu` : texte du document, **obligatoire pour `compte_rendu`**, facultatif sinon (10 000 caractères max)
 
 Réponse **201** : `"message": "Document ajouté"` + `document` (même format qu'au §19)
-Erreurs : **400** (titre manquant, type ou date invalide), **404** (« Patient introuvable parmi vos patients »)
+Erreurs : **400** (« Le texte du compte rendu est obligatoire » ou texte trop long), **404** (« Patient introuvable parmi vos patients »)
 
 ---
 

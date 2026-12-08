@@ -38,7 +38,7 @@ app-mobile-/
 │   ├── controllers/        # authController, patientController, suiviController, traitementController, agendaController, dossierController, medecinController, messagesController, demandesController, notificationsController
 │   ├── routes/             # authRoutes (/api/auth, limite de tentatives), patientRoutes (/api/patients), medecinRoutes (/api/medecin)
 │   ├── utils/validation.js # règles communes : email, téléphone (chiffres seulement), mot de passe, date de naissance
-│   └── database/           # 01 à 05 *.sql : le schéma complet (23 tables) ; 06_index_prises.sql (unicité des prises) ; 07_documents.sql (fichier facultatif + partage automatique) ; 08_securite_comptes.sql (téléphones normalisés) ; 09_demandes_suivi.sql (consentement du patient) ; 10_notifications.sql (notifications du médecin)
+│   └── database/           # 01 à 05 *.sql : le schéma complet (23 tables) ; 06_index_prises.sql (unicité des prises) ; 07_documents.sql (fichier facultatif + partage automatique) ; 08_securite_comptes.sql (téléphones normalisés) ; 09_demandes_suivi.sql (consentement du patient) ; 10_notifications.sql (notifications du médecin) ; 11_contenu_documents.sql (texte des documents : colonne contenu)
 └── frontend/lib/
     ├── core/api_client.dart        # ApiClient (get/post/put, token Bearer, erreurs → ApiException)
     ├── providers/auth_provider.dart # kDemoMode = false : l'auth utilise le vrai backend
