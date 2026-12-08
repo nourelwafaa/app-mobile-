@@ -114,7 +114,13 @@ class _DossierScreenState extends State<DossierScreen> {
                   child: SectionCard(
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) => DocumentDetailPage(document: d),
+                        builder: (_) => DocumentDetailPage(
+                          document: d,
+                          // Asks the server for a temporary link (valid 5 minutes).
+                          obtenirLien: () => DossierService(
+                            context.read<AuthProvider>().api,
+                          ).lienFichierPatient(d.id),
+                        ),
                       ),
                     ),
                     child: Row(children: [
@@ -140,6 +146,12 @@ class _DossierScreenState extends State<DossierScreen> {
                           ],
                         ),
                       ),
+                      if (d.aFichier)
+                        const Padding(
+                          padding: EdgeInsets.only(right: 4),
+                          child: Icon(Icons.attach_file,
+                              color: AppColors.muted, size: 18),
+                        ),
                       const Icon(Icons.chevron_right, color: AppColors.muted),
                     ]),
                   ),

@@ -195,4 +195,19 @@ class AppStrings {
   static const String texteTropLong = 'Texte trop long (10 000 caractères max)';
   static const String detailDocument = 'Document';
   static const String aucunContenu = 'Aucun contenu';
+
+    // Document file
+  static const String fichierObligatoire = 'Sélectionnez un fichier';
+  static const String choisirFichier = 'Choisir un fichier';
+  static const String formatsAcceptes = 'PDF, JPG ou PNG · 10 Mo maximum';
+  static const String changerFichier = 'Changer';
+  static const String fichierTropVolumineux = 'Fichier trop volumineux (10 Mo maximum)';
+  static const String formatNonAccepte = 'Format non accepté (PDF, JPG ou PNG)';
+  static const String lectureFichierErreur = 'Impossible de lire le fichier';
+  static const String fichierJoint = 'Fichier joint';
+  static const String aucunFichier = 'Aucun fichier joint';
+  static const String ouvrirFichier = 'Ouvrir le fichier';
+  // Double quotes because of the apostrophe.
+  static const String ouvertureErreur = "Impossible d'ouvrir le fichier";
+  static const String notes = 'Notes';
 }

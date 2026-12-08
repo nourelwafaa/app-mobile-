@@ -394,11 +394,20 @@ class _PatientFichePageState extends State<PatientFichePage> {
 
   // One document row.
   // One document row. Tap = opens the document with its text.
+  // One document row. Tap = opens the document (file + notes).
   Widget _ligneDocument(DocumentMedical d) {
+    final api = context.read<AuthProvider>().api;
+
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => _racine.push(
-        MaterialPageRoute(builder: (_) => DocumentDetailPage(document: d)),
+        MaterialPageRoute(
+          builder: (_) => DocumentDetailPage(
+            document: d,
+            // Asks the server for a temporary link (valid 5 minutes).
+            obtenirLien: () => DossierService(api).lienFichierMedecin(d.id),
+          ),
+        ),
       ),
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
@@ -443,6 +452,16 @@ class _PatientFichePageState extends State<PatientFichePage> {
                 ],
               ),
             ),
+            // Paperclip: this document has a file.
+            if (d.aFichier)
+              const Padding(
+                padding: EdgeInsets.only(right: 4),
+                child: Icon(
+                  Icons.attach_file,
+                  size: 18,
+                  color: AppColors.textGrey,
+                ),
+              ),
             const Icon(Icons.chevron_right, color: AppColors.textGrey),
           ],
         ),

@@ -1,8 +1,10 @@
+import 'dart:typed_data';
+
 import '../core/api_client.dart';
 import '../models/document_medical.dart';
 
 /// Appels au backend pour le dossier médical (séance 5).
-/// Le médecin ajoute les documents ; le patient les consulte.
+/// Le médecin ajoute les documents (avec un fichier) ; le patient les consulte.
 /// Utilise l'ApiClient de AuthProvider (il contient déjà le token).
 class DossierService {
   final ApiClient api;
@@ -18,6 +20,10 @@ class DossierService {
           .map((d) => DocumentMedical.fromJson(d as Map<String, dynamic>))
           .toList();
 
+  // Adresse complète d'un lien temporaire ("/fichiers/<jeton>" + adresse de l'API)
+  static String _urlComplete(Map<String, dynamic> data) =>
+      '${ApiClient.baseUrl}${data['chemin']}';
+
   // ---------- Patient ----------
 
   /// GET /api/patients/me/documents (du plus récent au plus ancien)
@@ -32,26 +38,42 @@ class DossierService {
         .toList();
   }
 
+  /// GET /api/patients/me/documents/:id/lien (lien valable 5 minutes)
+  Future<String> lienFichierPatient(int documentId) async =>
+      _urlComplete(await api.get('/patients/me/documents/$documentId/lien'));
+
   // ---------- Médecin ----------
 
   /// GET /api/medecin/patients/:patientId/documents
   Future<List<DocumentMedical>> getDocumentsPatient(int patientId) async =>
       _documents(await api.get('/medecin/patients/$patientId/documents'));
 
-  /// POST /api/medecin/patients/:patientId/documents
+  /// GET /api/medecin/documents/:id/lien (lien valable 5 minutes)
+  Future<String> lienFichierMedecin(int documentId) async =>
+      _urlComplete(await api.get('/medecin/documents/$documentId/lien'));
+
+  /// POST /api/medecin/patients/:patientId/documents (multipart, avec le fichier)
   Future<void> ajouterDocument({
     required int patientId,
     required String titre,
     required TypeDocument type,
     required DateTime date,
+    required Uint8List octets,
+    required String nomFichier,
     String? contenu,
   }) async {
-    final texte = contenu?.trim() ?? '';
-    await api.post('/medecin/patients/$patientId/documents', {
-      'titre': titre,
-      'type_document': typeVersApi(type),
-      'date_document': _date(date),
-      if (texte.isNotEmpty) 'contenu': texte,
-    });
+    final notes = contenu?.trim() ?? '';
+    await api.postMultipart(
+      '/medecin/patients/$patientId/documents',
+      fields: {
+        'titre': titre,
+        'type_document': typeVersApi(type),
+        'date_document': _date(date),
+        if (notes.isNotEmpty) 'contenu': notes,
+      },
+      fileField: 'fichier',
+      bytes: octets,
+      filename: nomFichier,
+    );
   }
 }

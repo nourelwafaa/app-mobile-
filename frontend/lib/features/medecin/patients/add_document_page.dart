@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:lupus_plus/core/constants/app_strings.dart';
@@ -8,7 +9,7 @@ import 'package:lupus_plus/providers/auth_provider.dart';
 import 'package:lupus_plus/services/dossier_service.dart';
 import 'package:provider/provider.dart';
 
-// Form to add a document to a patient (no real file yet).
+// Form to add a document (with its file) to a patient.
 // Closes with true when saved.
 class AddDocumentPage extends StatefulWidget {
   final int patientId;
@@ -25,14 +26,18 @@ class AddDocumentPage extends StatefulWidget {
 }
 
 class _AddDocumentPageState extends State<AddDocumentPage> {
+  static const int _tailleMax = 10 * 1024 * 1024; // 10 MB
+  static const List<String> _extensions = ['pdf', 'jpg', 'jpeg', 'png'];
+
   final _formKey = GlobalKey<FormState>();
 
   final _titreCtrl = TextEditingController();
   final _dateCtrl = TextEditingController();
-  final _contenuCtrl = TextEditingController();
+  final _notesCtrl = TextEditingController();
 
   late TypeDocument _type;
   late DateTime _date;
+  PlatformFile? _fichier; // the chosen file
 
   bool _enregistrement = false;
 
@@ -49,11 +54,25 @@ class _AddDocumentPageState extends State<AddDocumentPage> {
   void dispose() {
     _titreCtrl.dispose();
     _dateCtrl.dispose();
-    _contenuCtrl.dispose();
+    _notesCtrl.dispose();
     super.dispose();
   }
 
   String _format(DateTime d) => DateFormat('dd/MM/yyyy').format(d);
+
+  // "2.4 Mo" or "380 Ko"
+  String _taille(int octets) {
+    if (octets >= 1024 * 1024) {
+      return '${(octets / (1024 * 1024)).toStringAsFixed(1)} Mo';
+    }
+    return '${(octets / 1024).ceil()} Ko';
+  }
+
+  void _afficherErreur(String texte) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(texte), backgroundColor: AppColors.danger),
+    );
+  }
 
   Future<void> _choisirDate() async {
     final choix = await showDatePicker(
@@ -69,40 +88,70 @@ class _AddDocumentPageState extends State<AddDocumentPage> {
     });
   }
 
+  // Opens the file picker and checks the format and the size.
+  Future<void> _choisirFichier(FormFieldState<PlatformFile> champ) async {
+    try {
+      final r = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: _extensions,
+        withData: true, // we need the bytes to send the file
+      );
+      if (r == null || r.files.isEmpty) return; // cancelled
+      final f = r.files.first;
+
+      if (!_extensions.contains((f.extension ?? '').toLowerCase())) {
+        _afficherErreur(AppStrings.formatNonAccepte);
+        return;
+      }
+      if (f.bytes == null) {
+        _afficherErreur(AppStrings.lectureFichierErreur);
+        return;
+      }
+      if (f.size > _tailleMax) {
+        _afficherErreur(AppStrings.fichierTropVolumineux);
+        return;
+      }
+
+      setState(() => _fichier = f);
+      champ.didChange(f);
+      champ.validate(); // clears the error message
+    } catch (_) {
+      if (mounted) _afficherErreur(AppStrings.lectureFichierErreur);
+    }
+  }
+
   String? _obligatoire(String? v) {
     if (v == null || v.trim().isEmpty) return AppStrings.champObligatoire;
     return null;
   }
 
-  // The text is required for a compte rendu, optional for the other types.
-  String? _validerContenu(String? v) {
-    final texte = v?.trim() ?? '';
-    if (_type == TypeDocument.compteRendu && texte.isEmpty) {
-      return AppStrings.champObligatoire;
-    }
-    if (texte.length > 10000) return AppStrings.texteTropLong;
+  String? _validerNotes(String? v) {
+    if ((v?.trim().length ?? 0) > 10000) return AppStrings.texteTropLong;
     return null;
   }
 
   Future<void> _enregistrer() async {
     if (!_formKey.currentState!.validate()) return;
+    final fichier = _fichier;
+    if (fichier == null || fichier.bytes == null) return;
+
     setState(() => _enregistrement = true);
 
     try {
-      // POST /api/medecin/patients/:patientId/documents
+      // POST /api/medecin/patients/:patientId/documents (multipart)
       await DossierService(context.read<AuthProvider>().api).ajouterDocument(
         patientId: widget.patientId,
         titre: _titreCtrl.text.trim(),
         type: _type,
         date: _date,
-        contenu: _contenuCtrl.text,
+        octets: fichier.bytes!,
+        nomFichier: fichier.name,
+        contenu: _notesCtrl.text,
       );
     } catch (e) {
       if (!mounted) return;
       setState(() => _enregistrement = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
-      );
+      _afficherErreur(e.toString());
       return;
     }
 
@@ -114,10 +163,92 @@ class _AddDocumentPageState extends State<AddDocumentPage> {
     return Padding(padding: const EdgeInsets.only(bottom: 22), child: champ);
   }
 
+  // Icon square of the chosen file (PDF or image).
+  IconData _iconeFichier(PlatformFile f) {
+    return (f.extension ?? '').toLowerCase() == 'pdf'
+        ? Icons.picture_as_pdf_outlined
+        : Icons.image_outlined;
+  }
+
+  // Zone shown while no file is chosen.
+  Widget _zoneVide() {
+    return const Row(
+      children: [
+        Icon(Icons.upload_file, size: 30, color: AppColors.primary),
+        SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                AppStrings.choisirFichier,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.primary,
+                ),
+              ),
+              SizedBox(height: 2),
+              Text(
+                AppStrings.formatsAcceptes,
+                style: TextStyle(fontSize: 12, color: AppColors.textGrey),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // Zone shown once a file is chosen: name, size, "Changer".
+  Widget _zoneFichier(PlatformFile f) {
+    return Row(
+      children: [
+        Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            color: AppColors.iconSquare,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(_iconeFichier(f), size: 22, color: AppColors.primary),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                f.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textDark,
+                ),
+              ),
+              Text(
+                _taille(f.size),
+                style: const TextStyle(fontSize: 12, color: AppColors.textGrey),
+              ),
+            ],
+          ),
+        ),
+        const Text(
+          AppStrings.changerFichier,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: AppColors.primary,
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final estCompteRendu = _type == TypeDocument.compteRendu;
-
     return Scaffold(
       appBar: formAppBar(AppStrings.nouveauDocumentTitre),
       body: SafeArea(
@@ -150,9 +281,7 @@ class _AddDocumentPageState extends State<AddDocumentPage> {
                   items: TypeDocument.values
                       .map((t) => DropdownMenuItem(value: t, child: Text(t.label)))
                       .toList(),
-                  // setState: the text area label and rule depend on the type.
-                  onChanged: (v) =>
-                      setState(() => _type = v ?? TypeDocument.ordonnance),
+                  onChanged: (v) => _type = v ?? TypeDocument.ordonnance,
                 ),
               ),
               _espace(
@@ -167,20 +296,65 @@ class _AddDocumentPageState extends State<AddDocumentPage> {
                   ),
                 ),
               ),
-              // Text of the document: required for a compte rendu.
+
+              // The file (required).
+              _espace(
+                FormField<PlatformFile>(
+                  validator: (_) =>
+                      _fichier == null ? AppStrings.fichierObligatoire : null,
+                  builder: (champ) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _choisirFichier(champ),
+                        child: Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: AppColors.card,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: champ.hasError
+                                  ? AppColors.danger
+                                  : (_fichier == null
+                                      ? AppColors.primary
+                                      : AppColors.iconSquare),
+                              width: _fichier == null ? 1.5 : 1,
+                            ),
+                          ),
+                          child: _fichier == null
+                              ? _zoneVide()
+                              : _zoneFichier(_fichier!),
+                        ),
+                      ),
+                      if (champ.hasError)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6, left: 12),
+                          child: Text(
+                            champ.errorText!,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.danger,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Notes (optional).
               _espace(
                 TextFormField(
-                  controller: _contenuCtrl,
-                  validator: _validerContenu,
-                  minLines: 6,
-                  maxLines: 12,
+                  controller: _notesCtrl,
+                  validator: _validerNotes,
+                  minLines: 3,
+                  maxLines: 8,
                   keyboardType: TextInputType.multiline,
                   textCapitalization: TextCapitalization.sentences,
                   style: formTextStyle.copyWith(fontWeight: FontWeight.w500),
                   decoration: formDecoration(
-                    estCompteRendu
-                        ? AppStrings.texteCompteRendu
-                        : AppStrings.notesOptionnel,
+                    AppStrings.notesOptionnel,
                     Icons.notes,
                   ).copyWith(alignLabelWithHint: true),
                 ),
