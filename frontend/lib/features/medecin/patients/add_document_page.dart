@@ -8,7 +8,7 @@ import 'package:lupus_plus/providers/auth_provider.dart';
 import 'package:lupus_plus/services/dossier_service.dart';
 import 'package:provider/provider.dart';
 
-// Form to add a document to a patient (no real file yet → backend, séance 5).
+// Form to add a document to a patient (no real file yet).
 // Closes with true when saved.
 class AddDocumentPage extends StatefulWidget {
   final int patientId;
@@ -29,6 +29,7 @@ class _AddDocumentPageState extends State<AddDocumentPage> {
 
   final _titreCtrl = TextEditingController();
   final _dateCtrl = TextEditingController();
+  final _contenuCtrl = TextEditingController();
 
   late TypeDocument _type;
   late DateTime _date;
@@ -48,6 +49,7 @@ class _AddDocumentPageState extends State<AddDocumentPage> {
   void dispose() {
     _titreCtrl.dispose();
     _dateCtrl.dispose();
+    _contenuCtrl.dispose();
     super.dispose();
   }
 
@@ -72,6 +74,16 @@ class _AddDocumentPageState extends State<AddDocumentPage> {
     return null;
   }
 
+  // The text is required for a compte rendu, optional for the other types.
+  String? _validerContenu(String? v) {
+    final texte = v?.trim() ?? '';
+    if (_type == TypeDocument.compteRendu && texte.isEmpty) {
+      return AppStrings.champObligatoire;
+    }
+    if (texte.length > 10000) return AppStrings.texteTropLong;
+    return null;
+  }
+
   Future<void> _enregistrer() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _enregistrement = true);
@@ -83,6 +95,7 @@ class _AddDocumentPageState extends State<AddDocumentPage> {
         titre: _titreCtrl.text.trim(),
         type: _type,
         date: _date,
+        contenu: _contenuCtrl.text,
       );
     } catch (e) {
       if (!mounted) return;
@@ -103,6 +116,8 @@ class _AddDocumentPageState extends State<AddDocumentPage> {
 
   @override
   Widget build(BuildContext context) {
+    final estCompteRendu = _type == TypeDocument.compteRendu;
+
     return Scaffold(
       appBar: formAppBar(AppStrings.nouveauDocumentTitre),
       body: SafeArea(
@@ -135,7 +150,9 @@ class _AddDocumentPageState extends State<AddDocumentPage> {
                   items: TypeDocument.values
                       .map((t) => DropdownMenuItem(value: t, child: Text(t.label)))
                       .toList(),
-                  onChanged: (v) => _type = v ?? TypeDocument.ordonnance,
+                  // setState: the text area label and rule depend on the type.
+                  onChanged: (v) =>
+                      setState(() => _type = v ?? TypeDocument.ordonnance),
                 ),
               ),
               _espace(
@@ -148,6 +165,24 @@ class _AddDocumentPageState extends State<AddDocumentPage> {
                     AppStrings.date,
                     Icons.calendar_today_outlined,
                   ),
+                ),
+              ),
+              // Text of the document: required for a compte rendu.
+              _espace(
+                TextFormField(
+                  controller: _contenuCtrl,
+                  validator: _validerContenu,
+                  minLines: 6,
+                  maxLines: 12,
+                  keyboardType: TextInputType.multiline,
+                  textCapitalization: TextCapitalization.sentences,
+                  style: formTextStyle.copyWith(fontWeight: FontWeight.w500),
+                  decoration: formDecoration(
+                    estCompteRendu
+                        ? AppStrings.texteCompteRendu
+                        : AppStrings.notesOptionnel,
+                    Icons.notes,
+                  ).copyWith(alignLabelWithHint: true),
                 ),
               ),
               const SizedBox(height: 6),

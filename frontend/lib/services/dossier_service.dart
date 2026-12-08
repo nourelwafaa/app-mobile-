@@ -44,11 +44,14 @@ class DossierService {
     required String titre,
     required TypeDocument type,
     required DateTime date,
+    String? contenu,
   }) async {
+    final texte = contenu?.trim() ?? '';
     await api.post('/medecin/patients/$patientId/documents', {
       'titre': titre,
       'type_document': typeVersApi(type),
       'date_document': _date(date),
+      if (texte.isNotEmpty) 'contenu': texte,
     });
   }
 }

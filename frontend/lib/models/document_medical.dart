@@ -20,17 +20,20 @@ extension TypeDocumentTexte on TypeDocument {
 }
 
 // A medical document of a patient (no real file for now).
+// A medical document of a patient (no real file for now).
 class DocumentMedical {
   final int id;
   final String titre;
   final TypeDocument type;
   final DateTime date;
+  final String? contenu; // text of the document (compte rendu...), null if none
 
   const DocumentMedical({
     required this.id,
     required this.titre,
     required this.type,
     required this.date,
+    this.contenu,
   });
 
   /// Réponse de GET /api/.../documents ("date_document": "AAAA-MM-JJ")
@@ -39,9 +42,9 @@ class DocumentMedical {
         titre: (j['titre'] as String?) ?? '',
         type: typeDepuisApi(j['type_document'] as String?),
         date: DateTime.parse(j['date_document'] as String),
+        contenu: j['contenu'] as String?,
       );
 }
-
 /// Valeur de la base → type de l'app ("compte_rendu" → compteRendu).
 /// "autre" n'existe pas dans l'app : affiché comme un compte rendu.
 TypeDocument typeDepuisApi(String? v) => switch (v) {

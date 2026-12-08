@@ -15,6 +15,7 @@ import 'package:lupus_plus/services/agenda_service.dart';
 import 'package:lupus_plus/services/dossier_service.dart';
 import 'package:lupus_plus/services/traitement_service.dart';
 import 'package:provider/provider.dart';
+import 'package:lupus_plus/widgets/document_detail_page.dart';
 
 // The 3 tabs of the patient file.
 enum _Onglet { suivi, traitements, documents }
@@ -392,52 +393,59 @@ class _PatientFichePageState extends State<PatientFichePage> {
   }
 
   // One document row.
+  // One document row. Tap = opens the document with its text.
   Widget _ligneDocument(DocumentMedical d) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
-      decoration: _carte(),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: AppColors.iconSquare,
-              borderRadius: BorderRadius.circular(12),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _racine.push(
+        MaterialPageRoute(builder: (_) => DocumentDetailPage(document: d)),
+      ),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(12),
+        decoration: _carte(),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: AppColors.iconSquare,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(
+                Icons.description_outlined,
+                size: 22,
+                color: AppColors.primary,
+              ),
             ),
-            child: const Icon(
-              Icons.description_outlined,
-              size: 22,
-              color: AppColors.primary,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  d.titre,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textDark,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    d.titre,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textDark,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${d.type.label} · ${_dateFr.format(d.date)}',
-                  style:
-                      const TextStyle(fontSize: 12, color: AppColors.textGrey),
-                ),
-              ],
+                  const SizedBox(height: 2),
+                  Text(
+                    '${d.type.label} · ${_dateFr.format(d.date)}',
+                    style:
+                        const TextStyle(fontSize: 12, color: AppColors.textGrey),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const Icon(Icons.chevron_right, color: AppColors.textGrey),
-        ],
+            const Icon(Icons.chevron_right, color: AppColors.textGrey),
+          ],
+        ),
       ),
     );
   }

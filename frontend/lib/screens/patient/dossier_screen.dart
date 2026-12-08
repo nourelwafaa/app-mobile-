@@ -6,6 +6,7 @@ import '../../models/document_medical.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/dossier_service.dart';
 import '../../widgets/common.dart';
+import '../../widgets/document_detail_page.dart';
 
 /// Dossier médical : documents ajoutés par le médecin + « Partagé avec » (backend, séance 5).
 class DossierScreen extends StatefulWidget {
@@ -111,7 +112,11 @@ class _DossierScreenState extends State<DossierScreen> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: SectionCard(
-                    onTap: () => showSnack(context, 'Aperçu bientôt disponible'),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => DocumentDetailPage(document: d),
+                      ),
+                    ),
                     child: Row(children: [
                       CircleAvatar(
                         backgroundColor: AppColors.soft,

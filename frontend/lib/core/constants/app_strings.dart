@@ -188,4 +188,11 @@ class AppStrings {
   static const String toutMarquerLu = 'Tout marquer comme lu';
   static const String aucuneNotification = 'Aucune notification';
   static const String plusAncien = 'Plus ancien';
+
+    // Document text
+  static const String texteCompteRendu = 'Texte du compte rendu';
+  static const String notesOptionnel = 'Notes (optionnel)';
+  static const String texteTropLong = 'Texte trop long (10 000 caractères max)';
+  static const String detailDocument = 'Document';
+  static const String aucunContenu = 'Aucun contenu';
 }
