@@ -321,7 +321,8 @@ conda activate lupia
 cd ai
 pip install -r requirements.txt
 
-# 3. Knowledge base: put the documents in ai/knowledge/ (names as in sources.json)
+# 3. Knowledge base: either copy the ready-made ai/chroma_db/ folder shared by the team,
+#    or rebuild it: put the documents in ai/knowledge/ (names as in sources.json), then
 python chunk_docs.py
 python build_index.py --reset
 python rag.py "Puis-je m'exposer au soleil ?"     # quick search check
