@@ -35,6 +35,7 @@ router.get("/me/analyses", agendaController.mesAnalyses);
 
 // Dossier médical (séance 5 ; documents ajoutés par le médecin)
 router.get("/me/documents", dossierController.mesDocuments);
+router.get("/me/documents/:id/lien", dossierController.lienDocumentPatient);
 router.get("/me/partages", dossierController.mesPartages);
 
 // Messagerie avec les médecins qui me suivent (séance 7)

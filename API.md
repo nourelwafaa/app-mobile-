@@ -497,8 +497,8 @@ Erreurs : **400** (champ manquant ou invalide), **404** (« Patient introuvable 
 
 ---
 
-**Dossier médical (séance 5)** : c'est le **médecin** qui ajoute les documents ; le patient les **consulte**.
-Pas encore de vrai fichier : seulement titre, type et date (`fichier_url` vaut `null`).
+Le **médecin ajoute** un document avec un **fichier** (PDF, JPG ou PNG, 10 Mo maximum) ; le patient le **consulte**.
+Les fichiers sont enregistrés sur le serveur (`backend/uploads/`) et ne sont **jamais publics** : pour ouvrir un fichier, l'app demande d'abord un **lien temporaire** (§35).
 Un médecin qui suit un patient a automatiquement accès à son dossier (table `acces_dossier`).
 
 Types de document : `ordonnance`, `analyse`, `compte_rendu`, `imagerie`, `autre`.
@@ -517,7 +517,9 @@ Types de document : `ordonnance`, `analyse`, `compte_rendu`, `imagerie`, `autre`
       "titre": "Ordonnance Plaquenil",
       "type_document": "ordonnance",
       "date_document": "2026-11-02",
-      "fichier_url": null,
+      "a_fichier": true,
+      "fichier_nom": "ordonnance.pdf",
+      "fichier_mime": "application/pdf",
       "contenu": "Texte du document (compte rendu…), ou null"
     }
   ]
@@ -556,26 +558,22 @@ Erreur : **404** (« Dossier introuvable ou non partagé avec vous »)
 ## 22. Ajouter un document (médecin)
 
 `POST /api/medecin/patients/:patientId/documents` — token obligatoire, rôle médecin
-Écran : `AddDocumentPage` (fiche patient, action rapide « Compte rendu »)
+Écran : `AddDocumentPage` (fiche patient, actions rapides)
 
-```json
-{
-  "titre": "Radio des mains",
-  "type_document": "imagerie",
-  "date_document": "2026-11-25",
-  "contenu": "Patient stable, poursuite du traitement."
-}
-```
+**Envoi en `multipart/form-data`** (pas en JSON) avec ces champs :
 
-- `titre` et `type_document` : obligatoires ; `date_document` : optionnel (aujourd'hui par défaut)
-- `contenu` : texte du document, **obligatoire pour `compte_rendu`**, facultatif sinon (10 000 caractères max)
+| Champ | Obligatoire | Détail |
+| --- | --- | --- |
+| `fichier` | oui | PDF, JPG ou PNG, 10 Mo maximum (le type est vérifié d'après le contenu) |
+| `titre` | oui | 150 caractères max |
+| `type_document` | oui | `ordonnance`, `analyse`, `compte_rendu`, `imagerie` ou `autre` |
+| `date_document` | non | `AAAA-MM-JJ`, aujourd'hui par défaut |
+| `contenu` | non | notes (10 000 caractères max) |
+
+- Le patient doit être suivi par le médecin
 
 Réponse **201** : `"message": "Document ajouté"` + `document` (même format qu'au §19)
-Erreurs : **400** (« Le texte du compte rendu est obligatoire » ou texte trop long), **404** (« Patient introuvable parmi vos patients »)
-
----
-
-**Espace médecin (séance 6)**
+Erreurs : **400** (« Le fichier est obligatoire », « Format non accepté (PDF, JPG ou PNG) », « Fichier trop volumineux (10 Mo maximum) », titre ou type invalide), **404** (« Patient introuvable parmi vos patients »)
 
 ## 23. Alertes du médecin
 
@@ -846,3 +844,23 @@ Réponse **200** : `"message": "Notification lue"` + `id` — **404** si ce n'es
 
 `PUT /api/medecin/notifications/lues` — body vide
 Réponse **200** : `"message": "Toutes les notifications sont lues"` + `nombre`
+
+## 35. Lien temporaire vers un fichier
+
+`GET /api/patients/me/documents/:id/lien` — token obligatoire, rôle patient (un de ses documents)
+`GET /api/medecin/documents/:id/lien` — token obligatoire, rôle médecin (dossier partagé avec lui)
+
+```json
+{ "message": "Lien du fichier", "chemin": "/fichiers/eyJhbGciOi…", "expire_en_secondes": 300 }
+```
+
+- L'adresse complète est `<adresse de l'API>` + `chemin` (ex. `http://10.0.2.2:3001/api/fichiers/eyJ…`)
+- Le lien est valable **5 minutes** : en redemander un à chaque ouverture
+Erreur : **404** (« Fichier introuvable », document sans fichier ou accès refusé)
+
+## 36. Ouvrir le fichier
+
+`GET /api/fichiers/:token` — **sans token d'authentification** (le jeton est dans le lien)
+
+- Renvoie le fichier (PDF ou image) pour l'afficher dans un navigateur ou une application
+Erreurs : **401** (« Lien expiré ou invalide »), **404** (« Fichier introuvable »)

@@ -1,18 +1,29 @@
+const jwt = require("jsonwebtoken");
+const path = require("path");
 const db = require("../config/db");
+const {
+    UPLOADS_DIR,
+    detecterType,
+    enregistrerFichier,
+    supprimerFichier
+} = require("../middleware/upload");
 
-// Dossier médical (séance 5) : le médecin ajoute les documents, le patient les consulte.
-// Pas encore de vrai fichier : seulement titre, type et date (fichier_url facultatif).
+// Dossier médical : le médecin ajoute les documents (avec un fichier), le patient les consulte.
+// Le fichier est enregistré dans backend/uploads/ et n'est jamais servi publiquement :
+// on obtient d'abord un lien temporaire (5 minutes) après vérification des droits.
 
 // Types acceptés (mêmes valeurs que la base)
 const TYPES_DOCUMENT = ["ordonnance", "analyse", "compte_rendu", "imagerie", "autre"];
 
-// Colonnes renvoyées pour un document
+// Colonnes renvoyées pour un document (le chemin du fichier n'est jamais renvoyé)
 const COLONNES_DOCUMENT = `
     d.id,
     d.titre,
     d.type_document,
     d.date_document,
-    d.fichier_url,
+    (d.fichier_url IS NOT NULL) AS a_fichier,
+    d.fichier_nom,
+    d.fichier_mime,
     d.contenu`;
 
 // ---------- Routes patient ----------
@@ -56,6 +67,114 @@ exports.mesPartages = async (req, res) => {
     }
 };
 
+// ---------- Liens temporaires et téléchargement ----------
+
+// Secret propre aux liens de fichiers : un jeton de connexion ne peut pas servir de lien
+function secretFichier() {
+    return `${process.env.JWT_SECRET}:fichier`;
+}
+
+// Lien valable 5 minutes, à ajouter à l'adresse de l'API (…/api + chemin)
+function creerLien(documentId) {
+    const token = jwt.sign({ d: documentId }, secretFichier(), { expiresIn: "5m" });
+    return `/fichiers/${token}`;
+}
+
+// Lit :id dans l'URL. Renvoie l'id, ou null après avoir répondu 400.
+function lireDocumentId(req, res) {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ message: "Identifiant de document invalide" });
+        return null;
+    }
+    return id;
+}
+
+// GET /api/patients/me/documents/:id/lien : lien temporaire vers le fichier d'un de MES documents
+exports.lienDocumentPatient = async (req, res) => {
+    const id = lireDocumentId(req, res);
+    if (id === null) return;
+
+    try {
+        const result = await db.query(
+            `SELECT d.id FROM documents_medicaux d
+             WHERE d.id = $1 AND d.patient_id = $2 AND d.fichier_url IS NOT NULL`,
+            [id, req.user.id]
+        );
+        if (result.rows.length === 0) {
+            return res.status(404).json({ message: "Fichier introuvable" });
+        }
+        res.json({ message: "Lien du fichier", chemin: creerLien(id), expire_en_secondes: 300 });
+    } catch (error) {
+        console.error("Erreur lien fichier (patient) :", error.message);
+        res.status(500).json({ message: "Erreur serveur" });
+    }
+};
+
+// GET /api/medecin/documents/:id/lien : lien temporaire, seulement si le patient a partagé son dossier
+exports.lienDocumentMedecin = async (req, res) => {
+    const id = lireDocumentId(req, res);
+    if (id === null) return;
+
+    try {
+        const result = await db.query(
+            `SELECT d.id
+             FROM documents_medicaux d
+             JOIN acces_dossier a
+               ON a.patient_id = d.patient_id AND a.professionnel_id = $2
+             WHERE d.id = $1 AND d.fichier_url IS NOT NULL`,
+            [id, req.user.id]
+        );
+        if (result.rows.length === 0) {
+            return res.status(404).json({ message: "Fichier introuvable ou dossier non partagé avec vous" });
+        }
+        res.json({ message: "Lien du fichier", chemin: creerLien(id), expire_en_secondes: 300 });
+    } catch (error) {
+        console.error("Erreur lien fichier (médecin) :", error.message);
+        res.status(500).json({ message: "Erreur serveur" });
+    }
+};
+
+// GET /api/fichiers/:token : envoie le fichier si le lien est valide (route sans connexion)
+exports.telechargerFichier = async (req, res) => {
+    let payload;
+    try {
+        payload = jwt.verify(req.params.token, secretFichier());
+    } catch (error) {
+        return res.status(401).json({ message: "Lien expiré ou invalide" });
+    }
+
+    try {
+        const result = await db.query(
+            `SELECT fichier_url, fichier_nom, fichier_mime
+             FROM documents_medicaux
+             WHERE id = $1 AND fichier_url IS NOT NULL`,
+            [Number(payload.d)]
+        );
+        const f = result.rows[0];
+        if (!f) return res.status(404).json({ message: "Fichier introuvable" });
+
+        // path.basename : on ne sort jamais du dossier uploads
+        const nomStocke = path.basename(f.fichier_url);
+        const nomAffiche = (f.fichier_nom || nomStocke).replace(/[\r\n"]/g, "");
+
+        res.set({
+            "Content-Type": f.fichier_mime || "application/octet-stream",
+            "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(nomAffiche)}`,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store"
+        });
+        res.sendFile(nomStocke, { root: UPLOADS_DIR, cacheControl: false }, (err) => {
+            if (err && !res.headersSent) {
+                res.status(404).json({ message: "Fichier introuvable" });
+            }
+        });
+    } catch (error) {
+        console.error("Erreur téléchargement fichier :", error.message);
+        if (!res.headersSent) res.status(500).json({ message: "Erreur serveur" });
+    }
+};
+
 // ---------- Routes médecin ----------
 
 // Vérifie qu'une date est au format "AAAA-MM-JJ" et existe (pas de 2026-02-31)
@@ -73,6 +192,16 @@ function lirePatientId(req, res) {
         return null;
     }
     return patientId;
+}
+
+// Nom du fichier tel qu'affiché : sans chemin, sans caractères de contrôle, accents corrigés
+function nomAffichable(brut) {
+    let nom = path.basename(String(brut || "document").replace(/\\/g, "/"));
+    // Certains envois arrivent en latin1 : on tente de relire en UTF-8
+    const converti = Buffer.from(nom, "latin1").toString("utf8");
+    if (!converti.includes("\uFFFD")) nom = converti;
+    nom = nom.replace(/[\u0000-\u001f<>:"|?*]/g, "").trim();
+    return (nom || "document").slice(0, 150);
 }
 
 // GET /api/medecin/patients/:patientId/documents : onglet « Documents » de la fiche patient
@@ -105,7 +234,8 @@ exports.documentsPatient = async (req, res) => {
 };
 
 // POST /api/medecin/patients/:patientId/documents : écran « Nouveau document »
-// Corps : { titre, type_document, date_document? } ; seulement pour un patient suivi.
+// Envoi en multipart/form-data : champ « fichier » (obligatoire) + titre, type_document,
+// date_document?, contenu? (notes). Seulement pour un patient suivi.
 exports.ajouterDocument = async (req, res) => {
     const patientId = lirePatientId(req, res);
     if (patientId === null) return;
@@ -124,15 +254,18 @@ exports.ajouterDocument = async (req, res) => {
         return res.status(400).json({ message: "Date invalide (format AAAA-MM-JJ)" });
     }
 
-    // Texte du document : obligatoire pour un compte rendu, facultatif sinon
+    // Notes : facultatives
     const texte = typeof contenu === "string" ? contenu.trim() : "";
     if (texte.length > 10000) {
         return res.status(400).json({ message: "Texte trop long (10 000 caractères max)" });
     }
-    if (type_document === "compte_rendu" && !texte) {
-        return res.status(400).json({ message: "Le texte du compte rendu est obligatoire" });
-    }
 
+    // Fichier : obligatoire, PDF / PNG / JPEG reconnus d'après leur contenu
+    if (!req.file) return res.status(400).json({ message: "Le fichier est obligatoire" });
+    const type = detecterType(req.file.buffer);
+    if (!type) return res.status(400).json({ message: "Format non accepté (PDF, JPG ou PNG)" });
+
+    let nomStocke = null;
     try {
         const suivi = await db.query(
             "SELECT 1 FROM suivi_medical WHERE medecin_id = $1 AND patient_id = $2",
@@ -142,14 +275,29 @@ exports.ajouterDocument = async (req, res) => {
             return res.status(404).json({ message: "Patient introuvable parmi vos patients" });
         }
 
+        nomStocke = await enregistrerFichier(req.file.buffer, type.ext);
+
         const result = await db.query(
-            `INSERT INTO documents_medicaux AS d (patient_id, titre, type_document, date_document, contenu)
-             VALUES ($1, $2, $3, COALESCE($4::date, CURRENT_DATE), $5)
+            `INSERT INTO documents_medicaux AS d
+                 (patient_id, titre, type_document, date_document, contenu,
+                  fichier_url, fichier_nom, fichier_mime)
+             VALUES ($1, $2, $3, COALESCE($4::date, CURRENT_DATE), $5, $6, $7, $8)
              RETURNING ${COLONNES_DOCUMENT}`,
-            [patientId, t, type_document, avecDate ? date_document : null, texte || null]
+            [
+                patientId,
+                t,
+                type_document,
+                avecDate ? date_document : null,
+                texte || null,
+                `uploads/${nomStocke}`,
+                nomAffichable(req.file.originalname),
+                type.mime
+            ]
         );
         res.status(201).json({ message: "Document ajouté", document: result.rows[0] });
     } catch (error) {
+        // Si l'enregistrement en base échoue, on ne garde pas le fichier orphelin
+        if (nomStocke) await supprimerFichier(nomStocke);
         console.error("Erreur ajout document :", error.message);
         res.status(500).json({ message: "Erreur serveur" });
     }

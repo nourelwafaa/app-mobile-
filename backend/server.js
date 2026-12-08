@@ -6,6 +6,7 @@ const db = require("./config/db");
 const authRoutes = require("./routes/authRoutes");
 const patientRoutes = require("./routes/patientRoutes");
 const medecinRoutes = require("./routes/medecinRoutes");
+const fichiersRoutes = require("./routes/fichiersRoutes");
 
 const app = express();
 
@@ -38,6 +39,7 @@ app.get("/api/test-db", async (req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/patients", patientRoutes);
 app.use("/api/medecin", medecinRoutes);
+app.use("/api/fichiers", fichiersRoutes);
 
 const PORT = process.env.PORT || 3001;
 

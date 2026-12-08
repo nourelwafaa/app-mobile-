@@ -7,6 +7,7 @@ const dossierController = require("../controllers/dossierController");
 const medecinController = require("../controllers/medecinController");
 const messagesController = require("../controllers/messagesController");
 const notificationsController = require("../controllers/notificationsController");
+const { recevoirFichier } = require("../middleware/upload");
 
 // Toutes ces routes : connecté + rôle médecin
 router.use(verifierToken, autoriserRoles("medecin"));
@@ -48,8 +49,8 @@ router.post("/rendez-vous", agendaController.creerRendezVous);
 router.put("/rendez-vous/:id/statut", agendaController.changerStatutRendezVous);
 router.post("/analyses", agendaController.prescrireAnalyse);
 
-// Dossier médical d'un patient (séance 5)
+// Dossier médical d'un patient (séance 5 ; avec fichier)
 router.get("/patients/:patientId/documents", dossierController.documentsPatient);
-router.post("/patients/:patientId/documents", dossierController.ajouterDocument);
-
+router.post("/patients/:patientId/documents", recevoirFichier, dossierController.ajouterDocument);
+router.get("/documents/:id/lien", dossierController.lienDocumentMedecin);
 module.exports = router;
