@@ -3,7 +3,6 @@ class AppStrings {
   // General
   static const String appName = 'Lupus+';
   static const String espaceMedecin = 'Espace médecin';
-  static const String bientotDisponible = 'Bientôt disponible';
 
   // Home page: header
   static const String bonjour = 'Bonjour';

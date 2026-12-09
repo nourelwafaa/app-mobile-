@@ -43,7 +43,7 @@ app-mobile-/
     ├── core/api_client.dart        # ApiClient (get/post/put, token Bearer, erreurs → ApiException)
     ├── providers/auth_provider.dart # kDemoMode = false : l'auth utilise le vrai backend
     ├── models/
-    ├── services/           # MON dossier : appels API (suivi_service.dart, traitement_service.dart, agenda_service.dart, dossier_service.dart, espace_medecin_service.dart, messages_service.dart…) ; medecin_service.dart = fausses données restantes + les ValueNotifier qui rechargent les écrans médecin
+    ├── services/           # MON dossier : appels API (suivi_service.dart, traitement_service.dart, agenda_service.dart, dossier_service.dart, espace_medecin_service.dart, messages_service.dart…) ; medecin_service.dart = seulement les ValueNotifier qui rechargent les écrans médecin, DemandeJour et la photo de profil locale (plus aucune fausse donnée)
     ├── screens/            # écrans patient + auth (binômes)
     └── features/medecin/   # écrans médecin (binômes)
 ```
@@ -88,4 +88,5 @@ app-mobile-/
 - [x] Trouver un professionnel : `GET /api/patients/me/recherche?type=medecin|pharmacie|clinique|laboratoire&q=` (`rechercheController.js`). Médecins inscrits (sans email ni téléphone, `suit_patient` en premier) + table `etablissements`. Branché : `trouver_pro_screen.dart` (`recherche_service.dart`, `models/professionnel.dart`) ; la ville remplace la fausse distance ; carte réelle avec `flutter_map` + OpenStreetMap (gratuit, sans clé), une épingle par résultat ayant `latitude`/`longitude`.
 - [x] Nettoyage : boutons « Bientôt disponible » supprimés (« Mot de passe oublié ? » à la connexion, « Ajouter un document » et icône Partager dans le Dossier patient, « + Ajouter un document » local de Rappels → Analyses : le patient n'ajoute pas de documents). Profil médecin : « Se déconnecter » = `SecondaryButton` comme le profil patient.
 - [x] Prescrire une analyse (médecin) : `new_analyse_page.dart` (même design que « Nouveau rendez-vous »), action « Prescrire une analyse » du bouton « + », `AgendaService.prescrireAnalyse`. Le patient la voit dans Rappels → Analyses et dans son agenda.
-- [ ] Rendu : ranger le dépôt (README, `backend/.env.example`), répétition de la présentation.
+- [x] Rangement : README.md à la racine, `backend/.env.example`, fausses données supprimées de `medecin_service.dart`, `placeholder_page.dart` supprimé, `demo_sarah.sql` (Sarah + analyse prévue + profil et position du médecin).
+- [ ] Rendu : nouveau dépôt pour la prof, répétition de la présentation (relancer `demo_sarah.sql` le matin).
