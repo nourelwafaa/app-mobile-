@@ -477,7 +477,7 @@ Erreurs : **400** (statut invalide, ou rendez-vous déjà terminé/annulé), **4
 ## 18. Prescrire une analyse (médecin)
 
 `POST /api/medecin/analyses` — token obligatoire, rôle médecin
-Écran : **pas encore d'écran** (testé avec Postman)
+Écran : **« Prescrire une analyse »** (médecin, bouton « + » → `new_analyse_page.dart`). Le patient la voit dans Rappels → Analyses et dans son agenda.
 
 ```json
 {

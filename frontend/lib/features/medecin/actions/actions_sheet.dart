@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:lupus_plus/core/constants/app_strings.dart';
 import 'package:lupus_plus/core/theme/app_colors.dart';
 
-// The 5 quick actions.
+// The 6 quick actions.
 enum ActionRapide {
   ajouterPatient,
   nouveauRdv,
   prescrireTraitement,
+  prescrireAnalyse,
   ajouterCompteRendu,
   envoyerMessage,
 }
@@ -145,6 +146,13 @@ class _ActionsSheet extends StatelessWidget {
               Icons.medication_outlined,
               AppStrings.actionPrescrire,
               AppStrings.actionPrescrireSous,
+            ),
+            _carte(
+              context,
+              ActionRapide.prescrireAnalyse,
+              Icons.science_outlined,
+              AppStrings.actionAnalyse,
+              AppStrings.actionAnalyseSous,
             ),
             _carte(
               context,

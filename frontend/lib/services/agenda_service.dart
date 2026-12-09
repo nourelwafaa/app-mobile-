@@ -69,6 +69,23 @@ class AgendaService {
     });
   }
 
+  /// POST /api/medecin/analyses : analyse à faire au laboratoire.
+  /// Le patient la voit dans Rappels → Analyses et dans son agenda.
+  Future<void> prescrireAnalyse({
+    required int patientId,
+    required String typeAnalyse,
+    required DateTime dateHeure,
+    String? laboratoire,
+  }) async {
+    await api.post('/medecin/analyses', {
+      'patient_id': patientId,
+      'type_analyse': typeAnalyse,
+      'date': _date(dateHeure),
+      'heure': _heure(dateHeure),
+      'laboratoire': laboratoire,
+    });
+  }
+
   /// PUT /api/medecin/rendez-vous/:id/statut (termine | annule)
   Future<void> changerStatut(int id, StatutRdv statut) async {
     await api.put('/medecin/rendez-vous/$id/statut', {'statut': statut.name});

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lupus_plus/core/constants/app_strings.dart';
 import 'package:lupus_plus/features/medecin/actions/actions_sheet.dart';
+import 'package:lupus_plus/features/medecin/agenda/new_analyse_page.dart';
 import 'package:lupus_plus/features/medecin/agenda/new_rdv_page.dart';
 import 'package:lupus_plus/features/medecin/messages/chat_page.dart';
 import 'package:lupus_plus/features/medecin/patients/add_document_page.dart';
@@ -29,6 +30,8 @@ Future<void> ouvrirActionsRapides(BuildContext context) async {
       await _nouveauRdv(nav, messenger);
     case ActionRapide.prescrireTraitement:
       await _prescrire(nav, messenger);
+    case ActionRapide.prescrireAnalyse:
+      await _prescrireAnalyse(nav, messenger);
     case ActionRapide.ajouterCompteRendu:
       await _compteRendu(nav, messenger);
     case ActionRapide.envoyerMessage:
@@ -89,6 +92,25 @@ Future<void> _prescrire(
     MaterialPageRoute(builder: (_) => AddTraitementPage(patientId: patient.id)),
   );
   if (ok == true) _afficher(messenger, AppStrings.medicamentAjoute);
+}
+
+Future<void> _prescrireAnalyse(
+  NavigatorState nav,
+  ScaffoldMessengerState messenger,
+) async {
+  // Vrais patients suivis (GET /api/medecin/patients), comme pour un RDV
+  final List<Patient> patients;
+  try {
+    patients =
+        await AgendaService(nav.context.read<AuthProvider>().api).getPatients();
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text(e.toString())));
+    return;
+  }
+  final ok = await nav.push<bool>(
+    MaterialPageRoute(builder: (_) => NewAnalysePage(patients: patients)),
+  );
+  if (ok == true) _afficher(messenger, AppStrings.analyseAjoutee);
 }
 
 Future<void> _compteRendu(
