@@ -76,7 +76,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               children: [
                 AppField(
                   label: 'Nom complet',
-                  hint: 'Sarah Benali',
+                  hint: 'Nom complet',
                   icon: Icons.person_outline,
                   controller: _nom,
                   validator: (v) => (v == null || v.trim().isEmpty)
@@ -102,7 +102,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ),
                 AppField(
                   label: 'Téléphone (optionnel)',
-                  hint: '05 55 12 34 56',
+                  hint: '----------',
                   icon: Icons.phone_outlined,
                   controller: _tel,
                   keyboard: TextInputType.phone,
