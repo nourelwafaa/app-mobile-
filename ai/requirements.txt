@@ -3,5 +3,5 @@ uvicorn[standard]==0.55.0
 google-genai==3.6.1
 httpx==0.29.0
 python-dotenv==1.2.4
-pymupdf==1.28.6
+pymupdf==1.28.2
 chromadb==1.5.9

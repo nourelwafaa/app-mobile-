@@ -3,11 +3,27 @@
 Le modèle demande des outils, notre code les exécute (tools.executer) avec le jeton du patient,
 puis renvoie les résultats au modèle, jusqu'à ce qu'il écrive sa réponse finale.
 """
+import time
+
 from google.genai import types
 
 import tools
 
 MAX_TOURS = 3  # nombre maximal d'allers-retours avec des outils (quota : 15 requêtes/min)
+ESSAIS_503 = 3  # Gemini surchargé (503 UNAVAILABLE) : on réessaie avant d'abandonner
+
+
+def _generer(client, modele, contents, config):
+    """generate_content, avec de nouveaux essais (1 s, puis 2 s) si Gemini est surchargé."""
+    for essai in range(ESSAIS_503):
+        try:
+            return client.models.generate_content(model=modele, contents=contents, config=config)
+        except Exception as e:
+            surcharge = "503" in str(e) or "UNAVAILABLE" in str(e)
+            if not surcharge or essai == ESSAIS_503 - 1:
+                raise
+            print(f"[LupIA] Gemini surchargé (503), nouvel essai {essai + 2}/{ESSAIS_503}")
+            time.sleep(essai + 1)
 
 
 def _config(instruction, avec_outils):
@@ -31,7 +47,7 @@ def repondre(client, modele, instruction, contents, jeton):
     config = _config(instruction, avec_outils=bool(jeton))
 
     for _ in range(MAX_TOURS):
-        reponse = client.models.generate_content(model=modele, contents=contents, config=config)
+        reponse = _generer(client, modele, contents, config)
         appels = [p.function_call for p in _parties(reponse) if p.function_call]
         if not appels:
             return (reponse.text or "").strip(), outils_utilises
@@ -46,7 +62,5 @@ def repondre(client, modele, instruction, contents, jeton):
         contents.append(types.Content(role="user", parts=resultats))
 
     # Trop d'allers-retours : on demande la réponse finale sans outils
-    reponse = client.models.generate_content(
-        model=modele, contents=contents, config=_config(instruction, avec_outils=False)
-    )
+    reponse = _generer(client, modele, contents, _config(instruction, avec_outils=False))
     return (reponse.text or "").strip(), outils_utilises

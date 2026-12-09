@@ -13,7 +13,7 @@ import urgences
 load_dotenv()
 
 API_KEY = os.getenv("GEMINI_API_KEY")
-MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 if not API_KEY:
     raise RuntimeError("GEMINI_API_KEY introuvable : vérifiez ai/.env")
 
