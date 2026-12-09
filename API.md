@@ -864,3 +864,37 @@ Erreur : **404** (« Fichier introuvable », document sans fichier ou accès ref
 
 - Renvoie le fichier (PDF ou image) pour l'afficher dans un navigateur ou une application
 Erreurs : **401** (« Lien expiré ou invalide »), **404** (« Fichier introuvable »)
+## 37. Trouver un professionnel (patient)
+
+`GET /api/patients/me/recherche?type=medecin&q=texte` — token obligatoire, rôle patient
+
+- `type` : `medecin` | `pharmacie` | `clinique` | `laboratoire` (les 4 onglets de l'écran ; `medecin` par défaut)
+- `q` (facultatif) : cherche dans le nom, la spécialité, l'établissement, l'adresse ou la ville (majuscules ignorées)
+
+```json
+{
+  "message": "Résultats de la recherche",
+  "resultats": [
+    {
+      "id": 3, "type": "medecin", "nom": "Karim Martin",
+      "specialite": "Rhumatologue", "etablissement": null,
+      "adresse": null, "ville": null,
+      "telephone": null, "horaires": null,
+      "suit_patient": true
+    },
+    {
+      "id": 1, "type": "pharmacie", "nom": "Pharmacie El Amel",
+      "specialite": null, "etablissement": null,
+      "adresse": "12 rue Didouche Mourad", "ville": "Alger",
+      "telephone": "021631245", "horaires": "08:00 - 20:00",
+      "suit_patient": false
+    }
+  ]
+}
+```
+
+- Médecins : les comptes médecin inscrits (spécialité, établissement, adresse et ville viennent de leur profil). Jamais d'email ni de téléphone personnel.
+- `suit_patient` : ce médecin suit déjà le patient (la messagerie est alors possible). Ces médecins sont affichés en premier.
+- Établissements : table `etablissements` (données de démo : `backend/database/13_etablissements.sql`)
+- 50 résultats maximum
+Erreur : **400** (« Type invalide »)

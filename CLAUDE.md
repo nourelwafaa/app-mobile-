@@ -35,10 +35,10 @@ app-mobile-/
 │   ├── server.js
 │   ├── config/db.js        # Pool pg ; les DATE sont renvoyées en texte "AAAA-MM-JJ" (types.setTypeParser(1082))
 │   ├── middleware/authMiddleware.js, middleware/upload.js (multer, vérification du vrai type)   # verifierToken, autoriserRoles("patient" | "medecin")
-│   ├── controllers/        # authController, patientController, suiviController, traitementController, agendaController, dossierController, medecinController, messagesController, demandesController, notificationsController
+│   ├── controllers/        # authController, patientController, suiviController, traitementController, agendaController, dossierController, medecinController, messagesController, demandesController, notificationsController, lupiaController, rechercheController
 │   ├── routes/             # authRoutes (/api/auth, limite de tentatives), patientRoutes (/api/patients), medecinRoutes (/api/medecin), fichiersRoutes
 │   ├── utils/validation.js # règles communes : email, téléphone (chiffres seulement), mot de passe, date de naissance
-│   └── database/           # 01 à 05 *.sql : le schéma complet (23 tables) ; 06_index_prises.sql (unicité des prises) ; 07_documents.sql (fichier facultatif + partage automatique) ; 08_securite_comptes.sql (téléphones normalisés) ; 09_demandes_suivi.sql (consentement du patient) ; 10_notifications.sql (notifications du médecin) ; 11_contenu_documents.sql (texte des documents : colonne contenu) ; 11_contenu_documents.sql (…): ; 12_fichiers_documents.sql (fichiers des documents : fichier_nom, fichier_mime)
+│   └── database/           # 01 à 05 *.sql : le schéma complet (23 tables) ; 06_index_prises.sql (unicité des prises) ; 07_documents.sql (fichier facultatif + partage automatique) ; 08_securite_comptes.sql (téléphones normalisés) ; 09_demandes_suivi.sql (consentement du patient) ; 10_notifications.sql (notifications du médecin) ; 11_contenu_documents.sql (texte des documents : colonne contenu) ; 11_lupia_sources.sql (LupIA : colonne sources) ; 12_fichiers_documents.sql (fichiers des documents : fichier_nom, fichier_mime) ; 13_etablissements.sql (pharmacies, cliniques, laboratoires de démo) ; demo_sarah.sql (remet Sarah dans un état propre pour la démo)
 └── frontend/lib/
     ├── core/api_client.dart        # ApiClient (get/post/put, token Bearer, erreurs → ApiException)
     ├── providers/auth_provider.dart # kDemoMode = false : l'auth utilise le vrai backend
@@ -51,7 +51,7 @@ app-mobile-/
 ## Règles du projet
 
 - L'app doit correspondre à la présentation Canva : ne pas ajouter de fonctionnalités inventées.
-- **Fonctionnalités abandonnées** : connexion Google/Facebook, consultation vidéo, rôles proche/pharmacien/étudiant/autre. Seuls les rôles `patient` et `medecin` existent.
+- **Fonctionnalités abandonnées** : connexion Google/Facebook, consultation vidéo, rôles proche/pharmacien/étudiant/autre, **mot de passe oublié**, **communauté**, **mise en ligne** (démo en local). Seuls les rôles `patient` et `medecin` existent. La photo de profil reste locale.
 - **Messagerie** : uniquement entre un médecin et un patient qu'il suit (`suivi_medical`). Pas de chat entre patients.
 - **Méthode pour chaque fonctionnalité** :
   1. lire d'abord l'écran Flutter des binômes et utiliser **exactement** leurs noms de champs ;
@@ -84,6 +84,8 @@ app-mobile-/
 - [x] Sécurité des comptes : inscription validée côté serveur (`utils/validation.js` : mot de passe 8-72 caractères avec lettres + chiffres, email, téléphone en chiffres, date de naissance), connexion par email ou téléphone, limite de tentatives (`express-rate-limit` : 10 échecs / 15 min, 20 inscriptions / heure → 429). **Consentement du patient** : `POST /api/medecin/patients` envoie une **demande** (`demandes_suivi`) ; la recherche ne montre que le nom tant que le patient n'a pas accepté. Patient : `GET /api/patients/me/demandes`, `PUT /api/patients/me/demandes/:id` (`accepter` → crée `suivi_medical` + `acces_dossier`, `refuser`). Branché : bandeau « Dr X souhaite vous suivre » sur l'accueil patient, bouton « Envoyer une demande de suivi » côté médecin.
 - [x] Écrans patient de la binôme (PR « ecrans-binome ») : nouvel accueil, photo de profil locale, « + Ajouter un document » dans Rapports → Analyses (**local, pas encore envoyé au serveur**). Plus aucun bouton « Ajouter un rendez-vous » côté patient. `file_picker` en version 10 (la 8 ne compile pas avec Android 36).
 - [x] Séance 8a : notifications du médecin (`notificationsController.js`). Créées automatiquement par le serveur à chaque `GET /api/medecin/notifications` ou `GET /api/medecin/accueil` : message d'un patient suivi, alerte, RDV planifié qui commence dans moins de `rappel_minutes` (60 par défaut). Pas de doublon (`ref_id` + index unique). Lues toutes seules quand le message est lu ou l'alerte traitée. `PUT /api/medecin/notifications/:id/lue`, `PUT /api/medecin/notifications/lues`, `notifications_non_lues` dans l'accueil (point de la cloche). Branchés : `notifications_page.dart`, `home_header.dart`.
-- [ ] **Séance 8 (suite)** : recherche, communauté, conseils, LupIA
-- [ ] Séance 9 : mot de passe oublié
-- [ ] Séance 10 : mise en ligne + tests finaux
+- [x] LupIA (Musab) : service IA Python dans `ai/` (FastAPI + Gemini + ChromaDB), `POST /api/patients/me/lupia/chat`, `GET /api/patients/me/lupia/historique`. Lancement : `cd ai`, `.venv\Scripts\activate`, `uvicorn main:app --port 8000`. Chez Nour : `GEMINI_MODEL=gemini-3.5-flash-lite` (la 3.1 est souvent en 503).
+- [x] Trouver un professionnel : `GET /api/patients/me/recherche?type=medecin|pharmacie|clinique|laboratoire&q=` (`rechercheController.js`). Médecins inscrits (sans email ni téléphone, `suit_patient` en premier) + table `etablissements`. Branché : `trouver_pro_screen.dart` (`recherche_service.dart`, `models/professionnel.dart`) ; la ville remplace la fausse distance ; carte réelle avec `flutter_map` + OpenStreetMap (gratuit, sans clé), une épingle par résultat ayant `latitude`/`longitude`.
+- [x] Nettoyage : boutons « Bientôt disponible » supprimés (« Mot de passe oublié ? » à la connexion, « Ajouter un document » et icône Partager dans le Dossier patient, « + Ajouter un document » local de Rappels → Analyses : le patient n'ajoute pas de documents). Profil médecin : « Se déconnecter » = `SecondaryButton` comme le profil patient.
+- [ ] Reste (Musab) : écran « Créer une analyse » côté médecin.
+- [ ] Rendu : ranger le dépôt (README, `backend/.env.example`), répétition de la présentation.

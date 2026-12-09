@@ -192,21 +192,10 @@ class _DossierScreenState extends State<DossierScreen> {
                           ],
                         ),
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.share_outlined,
-                            color: AppColors.primary, size: 18),
-                        onPressed: () =>
-                            showSnack(context, 'Bientôt disponible'),
-                      ),
                     ]),
                   ),
                 ),
             ],
-            const SizedBox(height: 20),
-            PrimaryButton(
-              label: 'Ajouter un document',
-              onPressed: () => showSnack(context, 'Bientôt disponible'),
-            ),
           ],
         ),
       ),
