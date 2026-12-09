@@ -73,7 +73,7 @@ sequenceDiagram
 | Role | Technology | Why |
 |---|---|---|
 | AI service | Python 3.12, FastAPI, Uvicorn | Light, typed, automatic API documentation |
-| Language model | Gemini API, model `gemini-3.1-flash-lite`, SDK `google-genai` | Free tier, tool calling, about 1 s per answer |
+| Language model | Gemini API, model `gemini-3.5-flash-lite`, SDK `google-genai` | Free tier, tool calling, about 1 s per answer |
 | Embeddings | `gemini-embedding-001`, 768 dimensions | Multilingual, one vector per text in batches |
 | Vector store | ChromaDB (local files, cosine similarity) | No server, no extra database |
 | PDF extraction | PyMuPDF | Fast, keeps page numbers and text blocks |
@@ -171,7 +171,7 @@ ai/
 | `backend/controllers/lupiaController.js` | Chat and history routes: loads the last 10 messages, calls the AI service, saves the exchange |
 | `backend/middleware/lupiaLimiter.js` | 20 messages per patient per 10 minutes |
 | `backend/routes/patientRoutes.js` | Registers the two LupIA routes (patient role required) |
-| `backend/database/11_lupia_sources.sql` | Adds the `sources` column to `lupia_messages` |
+| `backend/database/14_lupia_sources.sql` | Adds the `sources` column to `lupia_messages` |
 | `frontend/lib/screens/patient/lupia_screen.dart` | LupIA screen: loads the history, sends messages |
 | `frontend/lib/services/lupia_service.dart` | API calls and formatting of the sources |
 | `frontend/lib/models/lupia_message.dart` | Message and reply models |
@@ -303,7 +303,7 @@ flowchart TD
 | File | Variable | Meaning |
 |---|---|---|
 | `ai/.env` | `GEMINI_API_KEY` | Gemini key |
-| `ai/.env` | `GEMINI_MODEL` | `gemini-3.1-flash-lite` |
+| `ai/.env` | `GEMINI_MODEL` | `gemini-3.5-flash-lite` |
 | `ai/.env` | `INTERNAL_API_KEY` | Shared secret with the backend |
 | `ai/.env` | `NODE_API_URL` (optional) | Backend API address, default `http://127.0.0.1:3001/api` |
 | `backend/.env` | `AI_INTERNAL_KEY` | Same value as `INTERNAL_API_KEY` |
@@ -313,7 +313,7 @@ Generate a secret: `node -e "console.log(require('crypto').randomBytes(24).toStr
 
 ```bash
 # 1. Database: apply the migration
-#    backend/database/11_lupia_sources.sql
+#    backend/database/14_lupia_sources.sql
 
 # 2. Python environment
 conda create -n lupia python=3.12 -y
@@ -348,7 +348,7 @@ If the AI service is not running, the rest of the application works normally and
 | The Flutter app talks only to the Node backend | One entry point: authentication, history and rate limiting stay in the existing backend |
 | Stateless AI service | The history lives in PostgreSQL on the Node side; the service can be restarted at any time |
 | The patient's token is forwarded to the AI service | The existing authorization rules apply to every read; the service holds no database credentials |
-| `gemini-3.1-flash-lite` | 1.1 s for a short answer, against 54 s for `gemini-3.5-flash` in the same test |
+| `gemini-3.5-flash-lite` | Fast "lite" model; `gemini-3.1-flash-lite` (1.1 s per answer, against 54 s for `gemini-3.5-flash`) was often unavailable (503). The service retries up to 3 times on a 503 |
 | `gemini-embedding-001` | A batch of 4 texts returns 4 vectors; `gemini-embedding-2` returned a single vector |
 | Automatic document search, not a tool | Saves model requests (15 per minute) and guarantees every medical answer is built from retrieved passages |
 | Tool loop written by hand with the SDK | Full control of the loop, no framework dependency |

@@ -80,6 +80,12 @@ class AppStrings {
   static const String motif = 'Motif';
   static const String ajouter = 'Ajouter';
 
+  // New lab test page (« Prescrire une analyse »)
+  static const String typeAnalyse = "Type d'analyse";
+  static const String laboratoire = 'Laboratoire (optionnel)';
+  static const String prescrire = 'Prescrire';
+  static const String analyseAjoutee = 'Analyse prescrite';
+
   // Patients list
   static const String mesPatients = 'Mes patients';
   static const String rechercherPatient = 'Rechercher un patient';
@@ -145,6 +151,8 @@ class AppStrings {
   static const String actionRdvSous = 'Planifier une consultation';
   static const String actionPrescrire = 'Prescrire un traitement';
   static const String actionPrescrireSous = 'Ajouter un médicament à un patient';
+  static const String actionAnalyse = 'Prescrire une analyse';
+  static const String actionAnalyseSous = 'Prise de sang, bilan… à faire au laboratoire';
   static const String actionCompteRendu = 'Ajouter un compte rendu';
   // Double quotes because of the apostrophe.
   static const String actionCompteRenduSous = "Dans le dossier d'un patient";

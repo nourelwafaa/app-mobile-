@@ -100,17 +100,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const Text('Se souvenir de moi',
                         style: TextStyle(fontSize: 12)),
-                    const Spacer(),
-                    // Pas de route "mot de passe oublié" dans le backend pour l'instant
-                    GestureDetector(
-                      onTap: () => showSnack(
-                          context, 'Fonction bientôt disponible'),
-                      child: const Text('Mot de passe oublié ?',
-                          style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.primary,
-                              fontWeight: FontWeight.w600)),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 20),

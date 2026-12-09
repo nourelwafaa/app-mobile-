@@ -11,6 +11,7 @@ import 'package:lupus_plus/services/medecin_service.dart';
 import 'package:lupus_plus/features/medecin/profile/edit_profile_page.dart';
 import 'package:provider/provider.dart';
 import 'package:lupus_plus/providers/auth_provider.dart';
+import 'package:lupus_plus/widgets/common.dart';
 
 // The doctor's profile page.
 // StatefulWidget because it loads the profile once when it opens.
@@ -360,21 +361,12 @@ class _ProfilePageState extends State<ProfilePage> {
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
 
-        // "Se déconnecter" red link.
-        Center(
-          child: TextButton(
-            onPressed: _confirmerDeconnexion,
-            child: const Text(
-              AppStrings.seDeconnecter,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: AppColors.danger,
-              ),
-            ),
-          ),
+        // "Se déconnecter" button: same as the patient profile.
+        SecondaryButton(
+          label: AppStrings.seDeconnecter,
+          onPressed: _confirmerDeconnexion,
         ),
       ],
     );
