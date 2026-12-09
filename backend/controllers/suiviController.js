@@ -106,7 +106,7 @@ exports.suiviDuJour = async (req, res) => {
         );
 
         if (suivi.rows.length === 0) {
-            return res.json({ suivi: null });
+            return res.json({ message: "Pas encore de suivi aujourd'hui", suivi: null });
         }
 
         const symptomes = await db.query(
@@ -118,7 +118,10 @@ exports.suiviDuJour = async (req, res) => {
             [req.user.id]
         );
 
-        res.json({ suivi: { ...suivi.rows[0], symptomes: symptomes.rows.map((s) => s.nom) } });
+        res.json({
+            message: "Suivi du jour",
+            suivi: { ...suivi.rows[0], symptomes: symptomes.rows.map((s) => s.nom) }
+        });
     } catch (error) {
         console.error("Erreur suivi du jour :", error.message);
         res.status(500).json({ message: "Erreur serveur" });
@@ -186,6 +189,7 @@ exports.statistiques = async (req, res) => {
         }
 
         res.json({
+            message: "Statistiques",
             periode,
             jours: jours.rows,
             moyennes: moyennes.rows[0],

@@ -77,6 +77,7 @@ Réponse **200** :
 
 ```json
 {
+  "message": "Profil",
   "id": 1,
   "nom_complet": "Sarah Benali",
   "email": "sarah@test.com",
@@ -135,7 +136,7 @@ Erreur : **400** (valeur invalide)
 
 Réponse **201** : `"message": "Suivi enregistré"` + `suivi`
 
-`GET /api/patients/me/suivi/aujourdhui` → `{ "suivi": {...} }` ou `{ "suivi": null }` si pas encore fait aujourd'hui (pour pré-remplir l'écran)
+`GET /api/patients/me/suivi/aujourdhui` → `{ "message": "Suivi du jour", "suivi": {...} }` ou `{ "message": "Pas encore de suivi aujourd'hui", "suivi": null }` (pour pré-remplir l'écran)
 
 ## 6. Statistiques
 
@@ -143,6 +144,7 @@ Réponse **201** : `"message": "Suivi enregistré"` + `suivi`
 
 ```json
 {
+  "message": "Statistiques",
   "periode": 7,
   "jours": [{ "date": "2026-11-19", "douleur": 9, "fatigue": 7, "humeur": 4, "sommeil_heures": 6 }],
   "moyennes": { "douleur": 9, "fatigue": 7, "humeur": 4, "sommeil_heures": 6, "jours_remplis": 1 },

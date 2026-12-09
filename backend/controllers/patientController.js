@@ -20,7 +20,7 @@ exports.getMonProfil = async (req, res) => {
             return res.status(404).json({ message: "Patient introuvable" });
         }
 
-        res.json(result.rows[0]);
+        res.json({ message: "Profil", ...result.rows[0] });
     } catch (error) {
         console.error("Erreur profil :", error.message);
         res.status(500).json({ message: "Erreur serveur" });
